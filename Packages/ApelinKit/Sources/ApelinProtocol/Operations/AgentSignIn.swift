@@ -22,6 +22,13 @@ public enum AgentSignInField: String, Codable, Sendable, CaseIterable {
     case apiKey
     case baseURL = "baseUrl"
     case defaultModel, callbackURL
+    case apiProtocol
+}
+
+/// 自定义端点显式选择协议；缺失字段的旧配置继续使用 Chat Completions。
+public enum AbyssResponsesAPIProtocol: String, Codable, Sendable, CaseIterable {
+    case chatCompletions = "openai-completions"
+    case responses = "openai-responses"
 }
 
 public struct AgentAccount: Codable, Sendable, Equatable {

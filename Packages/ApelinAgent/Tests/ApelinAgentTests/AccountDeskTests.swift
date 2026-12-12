@@ -103,7 +103,7 @@ struct AccountDeskTests {
     static let silent: OAuthLoopbackFactory = { SilentListener(host: $0, port: $1, path: $2) }
     static let issued = OAuthCredentials(access: "tok-access-SECRET", refresh: "tok-refresh-SECRET", expires: 4_102_444_800_000)
     static let neverCalled: SignInLogin = { _, _, _ in Issue.record("an API-key sign-in ran a kwwk flow"); throw CancellationError() }
-    static let openAICompatibleFields: ApelinCore.JSONValue = .array([fieldJSON("apiKey", secure: true), fieldJSON("baseUrl", placeholder: "https://…"), fieldJSON("defaultModel")])
+    static let openAICompatibleFields: ApelinCore.JSONValue = .array([fieldJSON("apiKey", secure: true), fieldJSON("baseUrl", placeholder: "https://…"), fieldJSON("defaultModel"), fieldJSON("apiProtocol", required: false, defaultValue: "openai-completions")])
 
     static func creds(_ access: String, extras: [String: KWWKAI.JSONValue] = [:]) -> OAuthCredentials {
         OAuthCredentials(access: access, refresh: "", expires: .max, extras: extras)

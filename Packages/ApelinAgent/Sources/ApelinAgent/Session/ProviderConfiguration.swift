@@ -104,9 +104,25 @@ enum ProviderRegistration {
         }
         guard let resolved = registered else { return nil }
         guard CredentialProviderID.isOpenAICompatible(storeID) else { return resolved }
+        var model = DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: resolved.model) : resolved.model
+        if let raw = DeepSeekProvider.extra(AgentSignInField.apiProtocol.rawValue, in: credentials) {
+            guard let api = AbyssResponsesAPIProtocol(rawValue: raw) else {
+                throw ApelinError(.badRequest, "Choose Chat Completions or Responses.")
+            }
+            model.api = api.rawValue
+            if api == .responses {
+                // 沿用 kwwk 的请求、SSE、工具结果与完整历史回放；通用中转站不假定支持 WebSocket。
+                // kwwk 的 supportsStrictMode 表示端点接受 strict 字段；设为 true 后编码的是 strict:false，
+                // 防止 Responses 默认严格模式把可选工具参数改为必填，并不是启用严格校验。
+                var compat = model.compat ?? ModelCompat()
+                compat.supportsStrictMode = true
+                model.compat = compat
+                await APIRegistry.shared.register(OpenAIResponsesProvider(webSocketClient: nil), scope: model.provider)
+            }
+        }
         // Bind the key per resolution so concurrent verifications cannot clobber the shared transport's key.
         return ResolvedAuth(
-            model: DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: resolved.model) : resolved.model,
+            model: model,
             modelLabel: resolved.modelLabel,
             authResolver: { _, _ in ResolvedProviderAuth(token: credentials.access, scheme: .bearer) },
             providerSlots: resolved.providerSlots,

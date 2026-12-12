@@ -1,5 +1,49 @@
 # Apelin — Agent Notes
 
+## Abyss Responses 分支：本地开发与验收说明
+
+本工作区从官方 main 的 `aca58a1da7208a410b95ae8dd674484098af8a8c`
+导入，新增自定义端点的协议选择；不改变官方签名、许可证或构建体系。
+依赖固定为 kwwk 0.1.161，直接使用其 `OpenAIResponsesProvider`，不复制传输实现。
+
+- 配置：`apiProtocol` 保存为 `openai-completions` 或 `openai-responses`；旧配置缺少
+  字段时仍走 Chat Completions。编号端点与首个端点使用同一规则。
+- Responses：使用 HTTP/SSE（不尝试 WebSocket），复用依赖的工具调用、工具结果图片、
+  完整多轮历史编码。`supportsStrictMode = true` 表示接受 strict 字段，实际发出
+  `strict: false`，避免可选工具参数被服务端强制改为必填。
+- 图片：文件选择器导入图片时沿用照片入口的 JPEG 编码，避免原始 HEIC/GIF/WebP 字节
+  被发送层标为 JPEG；这会静态化动画并有损编码。会话在接收图片前检查模型声明的
+  image 能力，拒绝时不记录已送达。能力声明不等于远端模型真正支持视觉。
+- 排查边界：以上是源码中发现的具体风险，不足以确认用户原先“图片不可见”的唯一根因；
+  未读取真实密钥、未访问用户历史附件、未调用真实模型。
+
+### 构建与测试
+
+官方 Makefile 要求 macOS 的 Xcode 27.1 / iOS 27.1 SDK；Swift 包最低 tools 6.1。
+本机只有 iPhone 工具链及 iOS 17.4 SDK，`make check` 因缺少 make 未能启动，不能在此
+声明 Swift 编译、单元测试或 UIKit 验证通过；不要用旧 Swift 版本替代有效构建。
+在满足官方依赖的隔离开发环境中，运行 `make check`、`make harness`、`make build`。
+可先用 `swift test --package-path Packages/ApelinAgent --filter AbyssResponsesProviderTests`
+运行合成传输测试，再运行 AccountDeskTests、SessionPromptBehaviorTests 与完整测试集。
+现有 CI 使用 `xcode-27` runner 标签，Fork 必须有相应 runner 才能执行，不能假定普通
+GitHub 托管 runner 可用。不要为此新建另一套发布打包流程。
+
+本机已经通过的有限检查（不替代编译）：
+
+- `sh Scripts/check-checklist.sh CHECKLIST.md`
+- `python3 Scripts/check-strings.py check Apelin/Resources/Localizable.xcstrings`
+- `python3 Scripts/check-sources.py --root . --ios-floor 16.0 --app-root Apelin --only accessibility Apelin Packages/ApelinAgent/Sources Packages/ApelinKit/Sources`
+- 同一源码检查命令的 `--only objc-data` 和 `--only persisted-reads`。
+- `git diff --check`（只读）。
+
+尚待验收：协议菜单选择/保存/重新打开；旧 Chat Completions 账号正常聊天；Responses
+流式文本、工具调用与结果回传、多轮历史；图片首次发送及重开会话后的历史；HEIC/GIF/WebP
+文件导入；非视觉模型的错误提示与重试。新增测试尚未运行，不可据此声称问题已修复。
+UI 验收需在隔离测试安装中人工操作；不替换或重启当前正在使用的 Apelin。
+
+真正 GitHub Fork 仍需用户通过 GitHub 的 Fork 操作建立 `Aby7557/Apelin` 并确认；
+普通空仓库加推送不是 Fork。本工作区目前未推送，未发布，也未安装测试包。
+
 An on-device IDE where an agent writes, builds and installs tweaks, for
 jailbroken iOS 16.0+ — roothide and rootless bootstraps both. **iOS only**: there is no Mac Catalyst build and no
 macOS product. The app runs as `mobile`; with the privileged backend, the

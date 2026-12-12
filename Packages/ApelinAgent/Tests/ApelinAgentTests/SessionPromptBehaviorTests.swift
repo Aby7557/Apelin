@@ -9,6 +9,54 @@ import Testing
 
 @Suite("Session prompt and turn behavior")
 struct SessionPromptBehaviorTests {
+    @Test(.timeLimit(.minutes(1)))
+    func `Abyss direct user images survive a turn and history restore`() async throws {
+        try await Self.withFaux { home, provider in
+            var model = provider.getModel()
+            model.input = [.text, .image]
+            let requests = LockedBox<[[Message]]>([])
+            provider.setResponses([Self.captureMessages(requests, "Seen."), Self.captureMessages(requests, "Still here.")])
+            let id = UUID().uuidString
+            let bytes = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="))
+            var session = try await home.session(id: id, provider: .registered(model), mode: .confirm)
+            try await session.prompt("Read the image.", messageID: UUID(), files: [(name: "fixture.png", mimeType: "image/png", data: bytes)])
+            await session.waitForIdle()
+            await session.close()
+            session = try await home.session(id: id, provider: .registered(model), mode: .confirm)
+            try await Self.sendPrompt(session, "What did you see?")
+            await session.close()
+            let captured = requests.withValue { $0 }
+            #expect(captured.count == 2)
+            for messages in captured {
+                let images = messages.flatMap { message -> [ImageContent] in
+                    guard case let .user(user) = message else { return [] }
+                    return user.content.compactMap { if case let .image(image) = $0 { return image }; return nil }
+                }
+                #expect(images.count == 1 && images.first?.data == bytes.base64EncodedString() && images.first?.mimeType == "image/png")
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `Abyss text-only model rejects images before recording delivery`() async throws {
+        try await Self.withFaux { home, provider in
+            var model = provider.getModel()
+            model.input = [.text]
+            let session = try await home.session(provider: .registered(model), mode: .confirm)
+            let id = UUID()
+            await #expect(throws: ApelinError.self) {
+                try await session.prompt("Read it.", messageID: id, files: [(name: "fixture.png", mimeType: "image/png", data: Data([1]))])
+            }
+            let events = try await session.log.records(afterSeq: 0)
+            #expect(!events.contains { if case let .userMessage(messageID, _, _) = $0.event { return messageID == id }; return false })
+            // 被拒绝的消息 ID 不得占用去重集合，选择合适输入后可重试。
+            provider.setResponses([.message(fauxAssistantMessage("OK"))])
+            try await session.prompt("Text instead.", messageID: id)
+            await session.waitForIdle()
+            await session.close()
+        }
+    }
+
     private static let restartNote = "Apelin's background service has restarted since this conversation last ran"
 
     private static func withFaux(_ body: (TemporaryHome, FauxProviderRegistration) async throws -> Void) async throws {

@@ -372,6 +372,10 @@ actor AgentSession {
 
     /// Starts a run or queues a steering message if a run is already active; records the event before slower work.
     func prompt(_ text: String, messageID: UUID? = nil, files: [(name: String, mimeType: String, data: Data)] = [], from sender: ConversationSender? = nil) async throws {
+        // 在记录已送达之前拒绝非视觉模型，避免 kwwk 把图片静默替换成文字占位符。
+        guard !files.contains(where: { $0.mimeType.hasPrefix("image/") }) || agent.state.model.input.contains(.image) else {
+            throw ApelinError(.badRequest, "The selected model does not support image input. Choose a vision-capable model and send the image again.")
+        }
         // Claim before the first suspension so concurrent retries with the same ID are deduplicated.
         if let messageID, !submitted.insert(messageID).inserted {
             return

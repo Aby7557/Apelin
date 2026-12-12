@@ -257,6 +257,8 @@ actor AccountDesk {
                 else { throw ApelinError(.badRequest, "Enter a valid HTTP or HTTPS address.") }
             case .defaultModel:
                 guard value.count <= 256, !value.unicodeScalars.contains(where: Self.isSpaceOrControl) else { throw ApelinError(.badRequest, "Enter a valid model ID without spaces or line breaks.") }
+            case .apiProtocol:
+                guard AbyssResponsesAPIProtocol(rawValue: value) != nil else { throw ApelinError(.badRequest, "Choose Chat Completions or Responses.") }
             case .callbackURL:
                 throw ApelinError(.badRequest, "\(provider.rawValue) does not ask for \(field.field.rawValue)")
             }
@@ -271,6 +273,7 @@ actor AccountDesk {
         case .baseURL: "Enter the endpoint address."
         case .defaultModel: "Enter a model ID."
         case .callbackURL: "Paste the address the browser opened."
+        case .apiProtocol: "Choose Chat Completions or Responses."
         }
     }
 
@@ -280,7 +283,7 @@ actor AccountDesk {
 
     static func apiKeyCredentials(_ values: [AgentSignInField: String]) -> OAuthCredentials {
         var credentials = OAuthCredentials(access: values[.apiKey] ?? "", refresh: "", expires: .max)
-        for field in [AgentSignInField.baseURL, .defaultModel] {
+        for field in [AgentSignInField.baseURL, .defaultModel, .apiProtocol] {
             if let value = values[field] {
                 credentials.extras[field.rawValue] = .string(value)
             }

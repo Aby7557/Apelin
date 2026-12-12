@@ -17,6 +17,9 @@ final class ProviderKeyFormController: FormTableController {
     private let alternatives: [AgentSignInMethod]
     private let initialValues: [String: String]
     private var fields: [AgentSignInField: UITextField] = [:]
+    private let abyssResponsesHasProtocol: Bool
+    private var abyssResponsesProtocol = AbyssResponsesAPIProtocol.chatCompletions
+    private let abyssResponsesProtocolButton = UIButton(type: .system)
 
     @objc dynamic lazy var submitItem = UIBarButtonItem.text(String(localized: "Fetch Models")) { [weak self] in self?.submit() }.then {
         $0.tintColor = .tintColor
@@ -24,7 +27,9 @@ final class ProviderKeyFormController: FormTableController {
     }
 
     init(keys: [SignInProgress.KeyField], alternatives: [AgentSignInMethod], initialValues: [String: String] = [:]) {
-        self.keys = keys.filter { $0.field != .defaultModel }
+        self.keys = keys.filter { $0.field != .defaultModel && $0.field != .apiProtocol }
+        self.abyssResponsesHasProtocol = keys.contains { $0.field == .apiProtocol }
+        self.abyssResponsesProtocol = AbyssResponsesAPIProtocol(rawValue: initialValues[AgentSignInField.apiProtocol.rawValue] ?? "") ?? .chatCompletions
         self.alternatives = alternatives
         self.initialValues = initialValues
         super.init()
@@ -48,6 +53,12 @@ final class ProviderKeyFormController: FormTableController {
                 .view("field.\(key.field.rawValue)", cell: .formField(field)) { [weak field] in field?.becomeFirstResponder() },
             ])
         }
+        if abyssResponsesHasProtocol {
+            abyssResponsesUpdateProtocolMenu()
+            sections.append(FormSection("apiProtocol", header: AgentSignInField.apiProtocol.title, rows: [
+                .view("apiProtocol", cell: .formField(abyssResponsesProtocolButton)),
+            ]))
+        }
         if !alternatives.isEmpty {
             sections.append(FormSection("methods", rows: alternatives.map { method in
                 .action("method.\(method.rawValue)", title: method.switchTitle) { [weak self] in
@@ -68,9 +79,30 @@ final class ProviderKeyFormController: FormTableController {
         }
     }
 
+    private func abyssResponsesUpdateProtocolMenu() {
+        let title: (AbyssResponsesAPIProtocol) -> String = { $0 == .responses ? "Responses" : "Chat Completions" }
+        abyssResponsesProtocolButton.setTitle(title(abyssResponsesProtocol), for: .normal)
+        abyssResponsesProtocolButton.accessibilityLabel = AgentSignInField.apiProtocol.title
+        abyssResponsesProtocolButton.accessibilityValue = title(abyssResponsesProtocol)
+        abyssResponsesProtocolButton.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        abyssResponsesProtocolButton.titleLabel?.adjustsFontForContentSizeCategory = true
+        abyssResponsesProtocolButton.titleLabel?.numberOfLines = 0
+        abyssResponsesProtocolButton.showsMenuAsPrimaryAction = true
+        abyssResponsesProtocolButton.menu = UIMenu(children: AbyssResponsesAPIProtocol.allCases.map { option in
+            UIAction(title: title(option), state: option == abyssResponsesProtocol ? .on : .off) { [weak self] _ in
+                guard let self, !isSubmitting else { return }
+                abyssResponsesProtocol = option
+                abyssResponsesUpdateProtocolMenu()
+            }
+        })
+    }
+
     private var values: [AgentSignInField: String] {
         // Preserve saved defaultModel while editing key/endpoint fields.
         var result: [AgentSignInField: String] = [:]
+        if abyssResponsesHasProtocol {
+            result[.apiProtocol] = abyssResponsesProtocol.rawValue
+        }
         if let defaultModel = initialValues[AgentSignInField.defaultModel.rawValue] {
             result[.defaultModel] = defaultModel
         }
@@ -84,6 +116,7 @@ final class ProviderKeyFormController: FormTableController {
     @objc private dynamic func updateSubmit() {
         submitItem.isEnabled = isReady && !isSubmitting
         fields.values.forEach { $0.isEnabled = !isSubmitting }
+        abyssResponsesProtocolButton.isEnabled = !isSubmitting
     }
 
     @objc private dynamic func advance(from index: Int) {

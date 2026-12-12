@@ -87,9 +87,10 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     @objc dynamic func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         Task { @MainActor [self] in
             for url in urls {
+                // 文件入口也重新编码，避免 HEIC/GIF/WebP 原始字节被后续发送层标为 JPEG。
                 await deliver(Task.detached(priority: .userInitiated) {
                     Result { try Self.readAttachment(at: url, name: url.lastPathComponent, securityScoped: true) }
-                }.value)
+                }.value, reencodeImages: true)
             }
         }
     }
