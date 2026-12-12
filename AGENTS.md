@@ -41,8 +41,8 @@ GitHub 托管 runner 可用。不要为此新建另一套发布打包流程。
 文件导入；非视觉模型的错误提示与重试。新增测试尚未运行，不可据此声称问题已修复。
 UI 验收需在隔离测试安装中人工操作；不替换或重启当前正在使用的 Apelin。
 
-真正 GitHub Fork 仍需用户通过 GitHub 的 Fork 操作建立 `Aby7557/Apelin` 并确认；
-普通空仓库加推送不是 Fork。本工作区目前未推送，未发布，也未安装测试包。
+GitHub Fork `Aby7557/Apelin` 已建立并推送本次修改；当前未发布，也未安装测试包。
+远程 CI 构建需在 GitHub Actions 中完成，安装包以 CI 产物为准。
 
 An on-device IDE where an agent writes, builds and installs tweaks, for
 jailbroken iOS 16.0+ — roothide and rootless bootstraps both. **iOS only**: there is no Mac Catalyst build and no
