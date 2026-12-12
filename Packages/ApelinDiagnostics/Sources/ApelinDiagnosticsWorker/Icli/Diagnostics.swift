@@ -5,6 +5,9 @@ struct Diagnostics: LiveLogSource, ProcessListSource {
     let icli: any IcliSurface
     var settleTimeout: TimeInterval = 3
     var settleInterval: TimeInterval = 0.25
+    // Foreground polling alone uses these hooks; production keeps wall-clock deadlines and blocking waits.
+    var foregroundNow: @Sendable () -> Date = { Date() }
+    var foregroundWait: @Sendable (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
     var elementTimeout: TimeInterval = 3
     var elementInterval: TimeInterval = 0.3
 
@@ -302,7 +305,7 @@ struct Diagnostics: LiveLogSource, ProcessListSource {
 
     /// Waits for two consecutive identical verified foreground reads (matching `expecting` if given).
     func settledForegroundApp(expecting bundleIdentifier: String? = nil) -> ForegroundApp {
-        let deadline = Date().addingTimeInterval(settleTimeout)
+        let deadline = foregroundNow().addingTimeInterval(settleTimeout)
         var previous: ForegroundApp?
         while true {
             let front = foregroundApp()
@@ -310,10 +313,10 @@ struct Diagnostics: LiveLogSource, ProcessListSource {
                 return front
             }
             previous = front.verified ? front : nil
-            if Date() >= deadline {
+            if foregroundNow() >= deadline {
                 return front
             }
-            Thread.sleep(forTimeInterval: settleInterval)
+            foregroundWait(settleInterval)
         }
     }
 

@@ -4,6 +4,32 @@ import ApelinDiagnosticsCore
 import ApelinProtocol
 import Foundation
 
+/// Advances only when the foreground poll waits, independently of host scheduling.
+final class ForegroundTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var instant = Date(timeIntervalSince1970: 0)
+    private var waits: [TimeInterval] = []
+
+    var now: Date {
+        lock.withLock { instant }
+    }
+
+    var intervals: [TimeInterval] {
+        lock.withLock { waits }
+    }
+
+    func wait(_ interval: TimeInterval) {
+        lock.withLock {
+            waits.append(interval)
+            instant.addTimeInterval(interval)
+        }
+    }
+
+    func diagnostics(icli: any IcliSurface) -> Diagnostics {
+        Diagnostics(icli: icli, foregroundNow: { self.now }, foregroundWait: { self.wait($0) })
+    }
+}
+
 struct NoHost: ApelinTransport {
     func call(_ request: WireRequest, descriptors _: [OwnedDescriptor]) async throws -> (WireReply, [OwnedDescriptor]) {
         (.failure(request.requestID, .unimplemented(request.operation)), [])

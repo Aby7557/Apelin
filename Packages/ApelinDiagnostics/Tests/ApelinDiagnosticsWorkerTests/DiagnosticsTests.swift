@@ -153,7 +153,7 @@ final class DiagnosticsTests: XCTestCase {
             XCTAssertThrowsError(try Diagnostics(icli: icli).screenshot())
         }
 
-        let tree = try Diagnostics(icli: FixtureIcli()).uiTree()
+        let tree = try ForegroundTestClock().diagnostics(icli: FixtureIcli()).uiTree()
         XCTAssertTrue((tree.pid, tree.truncated) == (800, true))
         XCTAssertEqual(tree.elements.map(\.label), ["Hello World", "OK", "Volume"])
         XCTAssertEqual(tree.elements[1].identifier, "hello.ok")
@@ -164,8 +164,8 @@ final class DiagnosticsTests: XCTestCase {
 
     func testActionsValidationWaitAndTypedReadback() throws {
         let icli = try FixtureIcli()
-        var diagnostics = Diagnostics(icli: icli)
-        diagnostics.settleInterval = 0
+        let clock = ForegroundTestClock()
+        let diagnostics = clock.diagnostics(icli: icli)
         try diagnostics.perform(.tap(UIPoint(x: 10, y: 20)))
         try diagnostics.perform(.tapElement(UIElementSelector(identifier: "hello.ok", match: .exact)))
         try diagnostics.perform(.swipe(from: UIPoint(x: 1, y: 2), to: UIPoint(x: 3, y: 4), seconds: 0.3))
@@ -217,8 +217,8 @@ final class DiagnosticsTests: XCTestCase {
         let apelin: [String: Any] = ["bundle_id": "wiki.qaq.apelin", "verified": true, "source": "runningboard"]
         let fila: [String: Any] = ["bundle_id": "wiki.qaq.fila", "verified": true, "source": "runningboard"]
         icli.frontmostAnswers = [unverified, fila, unverified, apelin, apelin]
-        var diagnostics = Diagnostics(icli: icli)
-        diagnostics.settleInterval = 0
+        let clock = ForegroundTestClock()
+        var diagnostics = clock.diagnostics(icli: icli)
         XCTAssertEqual(try diagnostics.uiTree().pid, 800)
         XCTAssertEqual(icli.calls.filter { $0 == "frontmostApp" || $0.hasPrefix("uiElements") }, Array(repeating: "frontmostApp", count: 5) + ["uiElements max=250"])
 
@@ -244,6 +244,53 @@ final class DiagnosticsTests: XCTestCase {
         icli.lockStateResponse = ["locked": true, "screen_off": true]
         icli.wakeResponse = ["button": "wake", "locked": true, "screen_off": false]
         XCTAssertEqual(try diagnostics.perform(.press(.wake))?.lock, LockState(locked: true, screenOff: false))
+    }
+
+    func testForegroundSettleDeadlineAndNeverMatching() throws {
+        let wrong: [String: Any] = ["bundle_id": "wiki.qaq.apelin", "verified": true, "source": "runningboard"]
+        let unverified: [String: Any] = ["bundle_id": "wiki.qaq.fila", "verified": false, "source": "unavailable"]
+        for (answer, target) in [(wrong, "wiki.qaq.fila"), (unverified, "wiki.qaq.fila"), (unverified, nil)] as [([String: Any], String?)] {
+            let icli = try FixtureIcli()
+            icli.frontmostAnswers = [answer] // The fixture repeats its last answer forever.
+            let clock = ForegroundTestClock()
+            var diagnostics = clock.diagnostics(icli: icli)
+            diagnostics.settleTimeout = 1
+            diagnostics.settleInterval = 0.25
+
+            XCTAssertEqual(diagnostics.settledForegroundApp(expecting: target), Diagnostics.decodeForeground(answer))
+            XCTAssertEqual(clock.now, Date(timeIntervalSince1970: 1))
+            XCTAssertEqual(clock.intervals, Array(repeating: 0.25, count: 4))
+            XCTAssertEqual(icli.calls.filter { $0 == "frontmostApp" }.count, 5)
+        }
+    }
+
+    func testForegroundSettleZeroDeadlineAndOversleep() throws {
+        for elapsed in [0.0, 2.0] {
+            let icli = try FixtureIcli()
+            icli.frontmostAnswers = [["bundle_id": "wiki.qaq.apelin", "verified": true, "source": "runningboard"]]
+            let clock = ForegroundTestClock()
+            var diagnostics = clock.diagnostics(icli: icli)
+            diagnostics.settleTimeout = elapsed == 0 ? 0 : 1
+            // Model a scheduler delay longer than the whole deadline, not a fixed poll budget.
+            diagnostics.foregroundWait = { _ in clock.wait(elapsed) }
+
+            XCTAssertEqual(diagnostics.settledForegroundApp(expecting: "wiki.qaq.fila").bundleIdentifier, "wiki.qaq.apelin")
+            XCTAssertEqual(clock.now, Date(timeIntervalSince1970: elapsed))
+            XCTAssertEqual(clock.intervals, elapsed == 0 ? [] : [elapsed])
+            XCTAssertEqual(icli.calls.filter { $0 == "frontmostApp" }.count, elapsed == 0 ? 1 : 2)
+        }
+    }
+
+    func testForegroundSettleUnverifiedReadBreaksConsecutiveMatch() throws {
+        let icli = try FixtureIcli()
+        let fila: [String: Any] = ["bundle_id": "wiki.qaq.fila", "verified": true, "source": "runningboard"]
+        icli.frontmostAnswers = [fila, ["bundle_id": "wiki.qaq.fila", "verified": false], fila, fila]
+        let clock = ForegroundTestClock()
+        let diagnostics = clock.diagnostics(icli: icli)
+
+        XCTAssertEqual(diagnostics.settledForegroundApp(expecting: "wiki.qaq.fila"), Diagnostics.decodeForeground(fila))
+        XCTAssertEqual(icli.calls.filter { $0 == "frontmostApp" }.count, 4)
+        XCTAssertEqual(clock.intervals, Array(repeating: 0.25, count: 3))
     }
 
     func testAppsProcessesAndInstalledBundles() throws {

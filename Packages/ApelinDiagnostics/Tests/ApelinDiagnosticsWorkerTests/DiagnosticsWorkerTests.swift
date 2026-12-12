@@ -128,7 +128,7 @@ final class DiagnosticsWorkerTests: XCTestCase {
     }
 
     private func makeService(_ icli: any IcliSurface = WorkerIcli(), home: String = "/nonexistent", root: String = "/", host: any ApelinTransport = NoHost(), events: TaskEvents? = nil) -> DiagnosticsService {
-        var diagnostics = Diagnostics(icli: icli)
+        var diagnostics = ForegroundTestClock().diagnostics(icli: icli)
         diagnostics.settleTimeout = 0.05
         diagnostics.settleInterval = 0.01
         var service = DiagnosticsService(diagnostics: diagnostics, host: ApelinService(transport: host), home: home, installRoot: root, emit: { events?.emit($0, $1, $2) })
@@ -254,6 +254,30 @@ final class DiagnosticsWorkerTests: XCTestCase {
         do { _ = try await resolve.resolveTarget("com.example.missing"); XCTFail("expected notFound") } catch let error as ApelinError { XCTAssertEqual(error.code, .notFound) }
     }
 
+    func testUIRequestsNeverReachWrongOrUnverifiedTarget() async throws {
+        for front in [
+            ["bundle_id": "wiki.qaq.apelin", "verified": true, "source": "runningboard"],
+            ["bundle_id": "wiki.qaq.fila", "verified": false, "source": "unavailable"],
+        ] as [[String: Any]] {
+            let icli = WorkerIcli()
+            icli.front = front
+            let service = makeService(icli)
+            for work in [
+                { _ = try await service.readUITree(.init(targetID: "wiki.qaq.fila")) },
+                { _ = try await service.uiAction(.init(targetID: "wiki.qaq.fila", action: .tap(x: 1, y: 2))) },
+            ] as [() async throws -> Void] {
+                do {
+                    try await work()
+                    XCTFail("expected conflict")
+                } catch let error as ApelinError {
+                    XCTAssertEqual(error.code, .conflict)
+                }
+            }
+            XCTAssertTrue(icli.taps.isEmpty)
+            XCTAssertTrue(icli.elementTaps.isEmpty)
+        }
+    }
+
     func testUIActionsTargetBindingPoolRefusalAndCrashList() async throws {
         XCTAssertEqual(try DiagnosticsService.action(.type(text: "hi")), .type(text: "hi", delayMilliseconds: 30))
         XCTAssertEqual(try DiagnosticsService.action(.tapElement(text: "OK", identifier: nil)), .tapElement(UIElementSelector(text: "OK", match: .exact)))
@@ -267,7 +291,11 @@ final class DiagnosticsWorkerTests: XCTestCase {
         icli.fronts = [apelin, apelin]; icli.front = fila
         let service = makeService(icli)
         XCTAssertEqual(try service.requireTarget("wiki.qaq.fila")?.bundleIdentifier, "wiki.qaq.fila")
-        XCTAssertThrowsError(try service.requireTarget("com.apple.Preferences"))
+        XCTAssertEqual(icli.lock.withLock { icli.frontQueues.count }, 4)
+        XCTAssertTrue(icli.fronts.isEmpty)
+        XCTAssertThrowsError(try service.requireTarget("com.apple.Preferences")) {
+            XCTAssertEqual(($0 as? ApelinError)?.code, .conflict)
+        }
 
         // Settling runs once per targeted request and off the Swift cooperative pool.
         icli.front = ["bundle_id": "com.apple.springboard", "verified": true, "source": "runningboard"]
