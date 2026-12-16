@@ -98,7 +98,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
                 // 文件入口也重新编码，避免 HEIC/GIF/WebP 原始字节被后续发送层标为 JPEG。
                 await deliver(Task.detached(priority: .userInitiated) {
                     Result { try Self.readAttachment(at: url, name: url.lastPathComponent, securityScoped: true) }
-                }.value, reencodeImages: true)
+                }.value)
             }
         }
     }
@@ -195,7 +195,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
         Task { @MainActor [weak self, box] in
             do {
                 let data = try await Task.detached(priority: .userInitiated) {
-                    try Self.normalizedJPEG(from: box.image)
+                    try Self.normalizedJPEG(image: box.image)
                 }.value
                 guard let self else { return }
                 receive(ComposerAttachment(name: String(localized: "Image") + ".jpeg", data: data, text: nil, isImage: true))
