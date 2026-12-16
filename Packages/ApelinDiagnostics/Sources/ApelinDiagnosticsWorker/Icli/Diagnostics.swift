@@ -322,7 +322,7 @@ struct Diagnostics: LiveLogSource, ProcessListSource {
 
     private func requireSettledForeground(_ settled: ForegroundApp?) throws {
         guard (settled ?? settledForegroundApp()).verified else {
-            throw DiagnosticsError.unavailable("the foreground app did not settle within \(Int(settleTimeout)) s (an app switch, a system alert or several apps on screen); try again")
+            throw DiagnosticsError.unavailable("the foreground app did not settle within \(settleTimeout.formatted(.number.precision(.fractionLength(0...2)))) s (an app switch, a system alert or several apps on screen); try again")
         }
     }
 

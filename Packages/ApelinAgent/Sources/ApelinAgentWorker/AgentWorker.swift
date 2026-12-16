@@ -148,7 +148,7 @@ public enum AgentWorker {
         case .openAICompatible: return try .openAICompatible(model: requireModel())
         case .openAICompatibleEndpoint: return try .stored(storeID: provider.storeID, model: requireModel())
         case .openAICodex, .cursor, .devin, .kiro, .qoder, .qoderCN, .workBuddy, .workBuddyAI,
-             .trae, .traeIntl, .raccoon, .kimiCoding, .kimiCodingGlobal, .xai, .zai, .zaiCodingCN,
+             .trae, .traeIntl, .raccoon, .kimiCoding, .kimiCodingGlobal, .xai, .googleAIUltra, .zai, .zaiCodingCN,
              .openRouter, .openAI, .google, .deepSeek, .openCodeGo, .openCodeZen:
             return .stored(storeID: provider.storeID, model: model)
         }
@@ -247,8 +247,9 @@ actor WorkerState {
     func stop() async {
         guard let session else { return }
         let stopped = await session.abort(), patience = stopPatience
-        Task {
-            [weak self] in try? await Task.sleep(for: patience); if !stopped.hasEnded {
+        Task { [weak self] in
+            do { try await Task.sleep(for: patience) } catch { return }
+            if !stopped.hasEnded {
                 await self?.endUnstopped()
             }
         }
@@ -263,6 +264,7 @@ actor WorkerState {
             context.finish(taskID, .cancelled, message: message)
         }
         let exitProcess = exitProcess
+        // sleep-cancellation: detached process-exit drain delay before exitProcess()
         Task.detached { try? await Task.sleep(nanoseconds: 500_000_000); exitProcess() }
     }
 
@@ -281,6 +283,7 @@ actor WorkerState {
             if let context, let taskID {
                 context.finish(taskID, state, message: message)
             }
+            // sleep-cancellation: detached process-exit drain delay before exitProcess()
             try? await Task.sleep(nanoseconds: 500_000_000)
             exitProcess()
         }

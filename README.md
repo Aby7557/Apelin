@@ -17,7 +17,7 @@ Apelin is an IDE for iPhone and iPad running custom firmware on iOS and iPadOS 1
 - Builds, signs, packages and installs through Irisin, then resprings and checks that your tweak loaded
 - An agent that edits your project, builds and installs it, and reads logs and crash reports. Sign in with GitHub Copilot, Claude, ChatGPT, OpenRouter and many other providers, or use an API key
 - Choose how much the agent may do on its own: Strict asks before anything beyond a project edit, and every command as root asks unless you turn on Full
-- A code editor, a terminal and git, with Sign In with GitHub
+- A code editor and git, with Sign In with GitHub
 - Publish your packages to your own package repository on GitHub Pages, and share it as a card anyone can scan to add it in Irisin
 - Read the live log, symbolicate crash reports against your own builds, and take screenshots
 - Move a toolchain, an SDK or a project to your other device as one file
@@ -26,7 +26,15 @@ Apelin is an IDE for iPhone and iPad running custom firmware on iOS and iPadOS 1
 
 ## Installation
 
-Add **[apt.owngoal.dev](https://apt.owngoal.dev/)** in your preferred package manager, or download the package for your bootstrap from [Releases](https://github.com/owngoal-dev/Apelin/releases):
+Download this fork from **[Aby7557/Apelin Releases](https://github.com/Aby7557/Apelin/releases/latest)**. It retains selectable OpenAI Chat Completions / Responses support on top of upstream updates. The upstream repository and its package source are maintained separately; packages from that source do not include this fork's changes.
+
+### 下载哪个包？
+
+- **RootHide：**主程序选择 `wiki.qaq.apelin_<版本>_iphoneos-arm64e.deb`。
+- **Rootless：**主程序选择 `wiki.qaq.apelin_<版本>_iphoneos-arm64.deb`。
+- `dev.*` 提供不同项目的开发模板，`agent-tools.*` 提供汇编／反汇编工具；按依赖与实际需要选择对应架构，不要混装两种架构。
+- `dSYMs` 是调试符号，`Templates` 是模板归档，`Source code` 是源码，都不是主程序安装包。GitHub 会额外自动显示两个源码下载项。
+- 安装前按 `SHA256SUMS` 检查下载文件。若包管理器提示依赖缺失，安装匹配架构的所需依赖；不要通过忽略依赖强行安装。
 
 | Bootstrap | Package |
 | --- | --- |
@@ -58,7 +66,7 @@ A repository's README can carry a button that opens the repository in Apelin, wh
 
 ## Report a Problem
 
-Choose Report a Problem in Settings, or [open an issue on GitHub](https://github.com/owngoal-dev/Apelin/issues/new). Search the existing issues first to avoid duplicates.
+Choose Report a Problem in Settings, or [open an issue on GitHub](https://github.com/Aby7557/Apelin/issues/new). Search the existing issues first to avoid duplicates.
 
 If Apelin crashes or a build or an installation fails, include the log from Settings ▸ Logs. The log may contain your project names, paths and repository addresses, so review it before you share it.
 
@@ -77,9 +85,7 @@ make deb-all      # build the roothide and rootless packages
 make install DEVICE_HOST=<address> FLAVOR=roothide
 ```
 
-You need `dpkg`, `ldid`, `zstd` and `swiftformat` from your preferred package manager. There is no Simulator build. Notes for contributors are in [AGENTS.md](AGENTS.md), and you can drive the app headless through the [console](Documents/Console.md).
-
-The [session reliability and history plan](Documents/Plan/Session-Storage-Refactor.md) targets low concurrency and millions to tens of millions of archived events, read on demand. Three releases are iteration windows, with scope driven by evidence; storage stays file-based and the kwwk revision stays fixed.
+You need `dpkg`, `ldid`, `zstd` and `swiftformat` from your preferred package manager. There is no Simulator build. Notes for contributors are in [AGENTS.md](AGENTS.md).
 
 ## Acknowledgements
 

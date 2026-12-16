@@ -242,6 +242,10 @@ actor ToolRunner {
         case .fileGrep: return try text(readFiles(arguments).grep(arguments))
         case .fileFind: return try text(readFiles(arguments).find(arguments))
         case .fileShow: return try files.show(arguments)
+        case .fileExtract:
+            let (path, destination) = try files.archiveToExtract(arguments)
+            let result = try await host.extractArchive(path: path, destination: destination)
+            return try text(files.extracted(result, path: path, destination: destination))
         case .projectCheckDistribution: return try await json(host.checkDistribution(bootstrap: Self.bootstrap(arguments)))
         case .templateList: return try await json(host.projectTemplates())
         case .projectList: return try json(host.projects())
@@ -528,7 +532,10 @@ actor ToolRunner {
         let work = Task { do { try await race.finish(.success(body())) } catch { race.finish(.failure(error)) } }
         let stop: @Sendable () -> Void = {
             work.cancel()
-            Task { try? await Task.sleep(for: grace); race.finish(.failure(CancellationError())) }
+            Task {
+                do { try await Task.sleep(for: grace) } catch { return }
+                race.finish(.failure(CancellationError()))
+            }
         }
         let registration = cancellation?.onCancel { _ in stop() }
         defer { registration?.cancel() }

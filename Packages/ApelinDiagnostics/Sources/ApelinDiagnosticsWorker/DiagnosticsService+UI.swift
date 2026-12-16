@@ -1,5 +1,6 @@
 import ApelinCore
 import ApelinProtocol
+import Foundation
 
 extension DiagnosticsService {
     func readUITree(_ tree: ApelinProtocol.ReadUITreeRequest) async throws -> ApelinProtocol.ReadUITreeResponse {
@@ -46,7 +47,7 @@ extension DiagnosticsService {
         guard let targetID else { return front }
         guard front.verified, front.bundleIdentifier == targetID else {
             let seen = front.bundleIdentifier.isEmpty ? "unknown" : front.bundleIdentifier
-            throw ApelinError(.conflict, "\(targetID) is not the verified foreground app after \(Int(diagnostics.settleTimeout)) s (\(seen))")
+            throw ApelinError(.conflict, "\(targetID) is not the verified foreground app after \(diagnostics.settleTimeout.formatted(.number.precision(.fractionLength(0...2)))) seconds (\(seen))")
         }
         return front
     }
