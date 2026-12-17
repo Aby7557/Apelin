@@ -1,24 +1,8 @@
-# Tag vX.Y.Z → the packages CI built for the tagged commit, published.
-#
-# Nothing is tested or compiled here. The push of the commit to main ran
-# `ci.yml`: the host tests in one job and, beside them, the IDE's two
-# packages and every extension's compiled, packaged and verified in
-# another, kept as the artifact `apelin-<sha>`. The tag publishes that artifact, and only once that run
-# has succeeded: a failed test fails the run, and the release with it. What
-# ships is the file CI verified, not a second build of the same commit.
-#
-# The commit says its version (`make set-version`, the release notes, then
-# the tag), and the IDE's packages CI built are named for it: when they are
-# not named for the tag, nothing is published. Each extension keeps its own
-# id and version; the release carries exactly one roothide and one rootless
-# deb of each, and the assembler's corresponding-source archive beside its
-# debs (it is GPL-2.0), or nothing is published.
-#
-# The tag and the branch usually arrive together, so the run may not exist
-# yet when this starts, and it is waited for. A commit that never reached
-# main has no run: dispatch CI on the tag (`gh workflow run ci.yml
-# --ref vX.Y.Z`), which is also the way back once the artifact is past its
-# thirty days, and re-run this.
+# Tag vX.Y.Z publishes packages produced and verified by CI for that commit.
+# Full builds publish both architectures and all extensions; an explicit
+# `roothide-main` build publishes only the RootHide main package.
+# This workflow verifies the matching CI artifact and never rebuilds packages.
+# The tag's version, package filename, and release notes must agree.
 
 name: Release
 
@@ -67,17 +51,38 @@ jobs:
             echo "::error::CI run $run ended $conclusion: nothing is published"
             exit 1
           fi
+          artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')"
+          if grep -Fxq "apelin-$GITHUB_SHA" <<< "$artifacts"; then
+            package_set=full
+          elif grep -Fxq "apelin-roothide-main-$GITHUB_SHA" <<< "$artifacts"; then
+            package_set=roothide-main
+          else
+            echo "::error::CI run $run has no recognized package artifact for $GITHUB_SHA"
+            exit 1
+          fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
+          echo "package_set=$package_set" >> "$GITHUB_OUTPUT"
+      - name: Download full package artifact
+        if: steps.ci.outputs.package_set == 'full'
+        uses: actions/download-artifact@v4
         with:
           name: apelin-${{ github.sha }}
+          path: build/Packages/
+          run-id: ${{ steps.ci.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Download RootHide main-only package artifact
+        if: steps.ci.outputs.package_set == 'roothide-main'
+        uses: actions/download-artifact@v4
+        with:
+          name: apelin-roothide-main-${{ github.sha }}
           path: build/Packages/
           run-id: ${{ steps.ci.outputs.run }}
           github-token: ${{ github.token }}
       # CI's list proves the transfer. The release's own list is written for
       # exactly the files it carries (the IDE's named for the tag, each
       # extension's for its own version), and a missing one fails here.
-      - name: Verify the packages and write the release checksums
+      - name: Verify full packages and write release checksums
+        if: steps.ci.outputs.package_set == 'full'
         working-directory: build/Packages
         run: |
           set -euo pipefail
@@ -114,6 +119,21 @@ jobs:
           cat SHA256SUMS
           # The publish step uploads this list, the IDE's debs first.
           printf 'build/Packages/%s\n' "${files[@]}" SHA256SUMS > "$RUNNER_TEMP/apelin-release-files"
+      - name: Verify RootHide main-only package and release checksums
+        if: steps.ci.outputs.package_set == 'roothide-main'
+        working-directory: build/Packages
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          version="${GITHUB_REF_NAME#v}"
+          package="wiki.qaq.apelin_${version}_iphoneos-arm64e.deb"
+          shopt -s nullglob
+          packages=(wiki.qaq.apelin_*.deb)
+          if [ "${#packages[@]}" -ne 1 ] || [ "${packages[0]}" != "$package" ]; then
+            echo "::error::expected only RootHide main package $package; found: ${packages[*]}" >&2
+            exit 1
+          fi
+          printf 'build/Packages/%s\nbuild/Packages/SHA256SUMS\n' "$package" > "$RUNNER_TEMP/apelin-release-files"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
