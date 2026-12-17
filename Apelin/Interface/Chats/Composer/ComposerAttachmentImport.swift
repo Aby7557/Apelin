@@ -191,11 +191,11 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     }
 
     @objc dynamic func importImage(_ image: UIImage) {
-        let box = SendableImage(image)
+        let box = SendableImage(image: image)
         Task { @MainActor [weak self, box] in
             do {
                 let data = try await Task.detached(priority: .userInitiated) {
-                    try Self.normalizedJPEG(image: box.image)
+                    try Self.normalizedJPEG(from: box.image)
                 }.value
                 guard let self else { return }
                 receive(ComposerAttachment(name: String(localized: "Image") + ".jpeg", data: data, text: nil, isImage: true))
