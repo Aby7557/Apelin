@@ -25969,6 +25969,89 @@
         }
       }
     },
+    "JPEG image encoding is unavailable." : {
+    "extractionState" : "manual",
+    "localizations" : {
+      "ar" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "ترميز الصورة بتنسيق JPEG غير متاح."
+        }
+      },
+      "de" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Die JPEG-Bildcodierung ist nicht verfügbar."
+        }
+      },
+      "es" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "La codificación de imágenes JPEG no está disponible."
+        }
+      },
+      "fr" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "L’encodage d’images JPEG n’est pas disponible."
+        }
+      },
+      "it" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "La codifica delle immagini JPEG non è disponibile."
+        }
+      },
+      "ja" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "JPEG 画像のエンコードを利用できません。"
+        }
+      },
+      "ko" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "JPEG 이미지 인코딩을 사용할 수 없습니다."
+        }
+      },
+      "pt-BR" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "A codificação de imagem JPEG não está disponível."
+        }
+      },
+      "ru" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Кодирование изображения в JPEG недоступно."
+        }
+      },
+      "vi" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Tính năng mã hóa ảnh JPEG hiện không khả dụng."
+        }
+      },
+      "zh-Hans" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "JPEG 图片编码不可用。"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "JPEG 影像編碼無法使用。"
+        }
+      },
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "JPEG image encoding is unavailable."
+        }
+      }
+    }
+    },
     "Keep the existing layout, update the title, and check the result on both screen sizes." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -59168,6 +59251,89 @@
         }
       }
     },
+    "The image dimensions are invalid or too large." : {
+    "extractionState" : "manual",
+    "localizations" : {
+      "ar" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "أبعاد الصورة غير صالحة أو كبيرة جدًا."
+        }
+      },
+      "de" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Die Bildabmessungen sind ungültig oder zu groß."
+        }
+      },
+      "es" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Las dimensiones de la imagen no son válidas o son demasiado grandes."
+        }
+      },
+      "fr" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Les dimensions de l’image sont invalides ou trop grandes."
+        }
+      },
+      "it" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Le dimensioni dell’immagine non sono valide o sono troppo grandi."
+        }
+      },
+      "ja" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "画像の寸法が無効か、大きすぎます。"
+        }
+      },
+      "ko" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "이미지 크기가 잘못되었거나 너무 큽니다."
+        }
+      },
+      "pt-BR" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "As dimensões da imagem são inválidas ou muito grandes."
+        }
+      },
+      "ru" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Размеры изображения недопустимы или слишком велики."
+        }
+      },
+      "vi" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Kích thước hình ảnh không hợp lệ hoặc quá lớn."
+        }
+      },
+      "zh-Hans" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "图片尺寸无效或过大。"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "影像尺寸無效或過大。"
+        }
+      },
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "The image dimensions are invalid or too large."
+        }
+      }
+    }
+    },
     "The imported project has a new ID and no saved approvals. In Strict mode, the agent asks for approval before its first build or installation." : {
       "localizations" : {
         "ar" : {
@@ -71663,6 +71829,89 @@
         }
       }
     },
+    "The selected image could not be read." : {
+    "extractionState" : "manual",
+    "localizations" : {
+      "ar" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "تعذّرت قراءة الصورة المحددة."
+        }
+      },
+      "de" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Das ausgewählte Bild konnte nicht gelesen werden."
+        }
+      },
+      "es" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "No se pudo leer la imagen seleccionada."
+        }
+      },
+      "fr" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "L’image sélectionnée n’a pas pu être lue."
+        }
+      },
+      "it" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Impossibile leggere l’immagine selezionata."
+        }
+      },
+      "ja" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "選択した画像を読み込めませんでした。"
+        }
+      },
+      "ko" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "선택한 이미지를 읽을 수 없습니다."
+        }
+      },
+      "pt-BR" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Não foi possível ler a imagem selecionada."
+        }
+      },
+      "ru" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Не удалось прочитать выбранное изображение."
+        }
+      },
+      "vi" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Không thể đọc hình ảnh đã chọn."
+        }
+      },
+      "zh-Hans" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "无法读取所选图片。"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "無法讀取所選影像。"
+        }
+      },
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "The selected image could not be read."
+        }
+      }
+    }
+    },
     "The sign-in was declined on GitHub." : {
       "localizations" : {
         "ar" : {
@@ -73307,6 +73556,89 @@
           }
         }
       }
+    },
+    "The image could not be decoded." : {
+    "extractionState" : "manual",
+    "localizations" : {
+      "ar" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "تعذّر فك ترميز الصورة."
+        }
+      },
+      "de" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Das Bild konnte nicht decodiert werden."
+        }
+      },
+      "es" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "No se pudo decodificar la imagen."
+        }
+      },
+      "fr" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "L’image n’a pas pu être décodée."
+        }
+      },
+      "it" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Impossibile decodificare l’immagine."
+        }
+      },
+      "ja" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "画像をデコードできませんでした。"
+        }
+      },
+      "ko" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "이미지를 디코딩할 수 없습니다."
+        }
+      },
+      "pt-BR" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Não foi possível decodificar a imagem."
+        }
+      },
+      "ru" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Не удалось декодировать изображение."
+        }
+      },
+      "vi" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Không thể giải mã hình ảnh."
+        }
+      },
+      "zh-Hans" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "无法解码图片。"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "無法解碼影像。"
+        }
+      },
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "The image could not be decoded."
+        }
+      }
+    }
     },
     "The image could not be read." : {
       "extractionState" : "manual",
