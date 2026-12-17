@@ -65,6 +65,7 @@ extension AgentSignInField {
         case .defaultModel: String(localized: "Model")
         case .callbackURL: String(localized: "Redirect Address")
         case .apiProtocol: String(localized: "API Protocol")
+        case .customName: String(localized: "Custom Name")
         }
     }
 }

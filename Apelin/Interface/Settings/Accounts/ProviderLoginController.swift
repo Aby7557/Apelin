@@ -10,6 +10,7 @@ final class ProviderLoginController: LoginPageController {
     @objc dynamic var onFinish: (() -> Void)?
 
     private let provider: AgentProvider
+    private let accountTitle: String
     private let isEditingConfiguration: Bool
     private let methods: [AgentSignInMethod]
     private var method: AgentSignInMethod
@@ -37,11 +38,12 @@ final class ProviderLoginController: LoginPageController {
 
     init(account: AgentAccount) {
         provider = account.provider
+        accountTitle = account.customName ?? account.provider.displayName
         methods = [account.method] + (account.alternativeMethods ?? []).filter { $0 != account.method }
         isEditingConfiguration = account.signedIn && account.isAPIKeyAccount
         method = account.isAPIKeyAccount ? .apiKey : account.method
         super.init(nibName: nil, bundle: nil)
-        title = account.provider.displayName
+        title = accountTitle
     }
 
     @available(*, unavailable) required init?(coder _: NSCoder) {
@@ -198,7 +200,7 @@ final class ProviderLoginController: LoginPageController {
         scrollView.isHidden = false
         iconView.image = provider.icon
         iconView.tintColor = nil
-        titleLabel.text = provider.displayName
+        titleLabel.text = accountTitle
         subtitleLabel.text = provider.signInSummary
         primaryButton.isHidden = false
         body.isHidden = false

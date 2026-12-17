@@ -103,7 +103,7 @@ struct AccountDeskTests {
     static let silent: OAuthLoopbackFactory = { SilentListener(host: $0, port: $1, path: $2) }
     static let issued = OAuthCredentials(access: "tok-access-SECRET", refresh: "tok-refresh-SECRET", expires: 4_102_444_800_000)
     static let neverCalled: SignInLogin = { _, _, _ in Issue.record("an API-key sign-in ran a kwwk flow"); throw CancellationError() }
-    static let openAICompatibleFields: ApelinCore.JSONValue = .array([fieldJSON("apiKey", secure: true), fieldJSON("baseUrl", placeholder: "https://…"), fieldJSON("defaultModel"), fieldJSON("apiProtocol", required: false, defaultValue: "openai-completions")])
+    static let openAICompatibleFields: ApelinCore.JSONValue = .array([fieldJSON("apiKey", secure: true), fieldJSON("baseUrl", placeholder: "https://…"), fieldJSON("customName", required: false), fieldJSON("defaultModel"), fieldJSON("apiProtocol", required: false, defaultValue: "openai-completions")])
 
     static func creds(_ access: String, extras: [String: KWWKAI.JSONValue] = [:]) -> OAuthCredentials {
         OAuthCredentials(access: access, refresh: "", expires: .max, extras: extras)
@@ -226,6 +226,8 @@ struct AccountDeskTests {
             [.apiKey: "sk-SECRET", .baseURL: "ftp://example.invalid", .defaultModel: "m"],
             [.apiKey: "sk-SECRET", .baseURL: "https://user:pw@example.invalid", .defaultModel: "m"],
             [.apiKey: "sk SECRET", .baseURL: "https://example.invalid", .defaultModel: "m"],
+            [.apiKey: "sk-SECRET", .baseURL: "https://example.invalid", .defaultModel: "m", .customName: String(repeating: "x", count: 81)],
+            [.apiKey: "sk-SECRET", .baseURL: "https://example.invalid", .defaultModel: "m", .customName: "bad\nname"],
             [.apiKey: "sk-SECRET", .baseURL: "https://example.invalid", .defaultModel: "m", .callbackURL: "x"],
         ]
         for values in refusals {
@@ -233,12 +235,13 @@ struct AccountDeskTests {
             catch let error as ApelinError { #expect(error.code == .badRequest && !error.message.contains("SECRET")) }
         }
         #expect(rec.state == nil)
-        try await Self.finish(desk, "t3", [.apiKey: " sk-SECRET\n", .baseURL: "https://llm.example.invalid/v1", .defaultModel: "test-model"], rec: rec)
+        try await Self.finish(desk, "t3", [.apiKey: " sk-SECRET\n", .baseURL: "https://llm.example.invalid/v1", .defaultModel: "test-model", .customName: "OpenMinds Relay"], rec: rec)
         let stored = try #require(await store.credentials(for: "openai-compatible"))
         #expect(rec.state == .succeeded && stored.access == "sk-SECRET" && stored.refresh.isEmpty && stored.expires == .max && !rec.transcript.contains("SECRET"))
-        #expect(stored.extras["baseUrl"] == .string("https://llm.example.invalid/v1") && stored.extras["defaultModel"] == .string("test-model"))
+        #expect(stored.extras["baseUrl"] == .string("https://llm.example.invalid/v1") && stored.extras["defaultModel"] == .string("test-model") && stored.extras["customName"] == .string("OpenMinds Relay"))
         let account = await desk.list().accounts.first { $0.provider == .openAICompatible }
-        #expect(account?.signedIn == true && account?.account == "llm.example.invalid" && account?.models == ["test-model"])
+        #expect(account?.signedIn == true && account?.account == "llm.example.invalid" && account?.customName == "OpenMinds Relay" && account?.models == ["test-model"])
+        #expect(try await desk.apiConfiguration(for: .openAICompatible).values["customName"] == "OpenMinds Relay")
         await #expect(throws: ApelinError.self) { try await Self.respond(desk, "t3", [.apiKey: "again"]) }
         try await desk.signOut(.openAICompatible)
         let afterCreds = await store.credentials(for: "openai-compatible"), afterAccounts = await desk.list().accounts
@@ -413,7 +416,7 @@ struct AccountDeskTests {
         #expect(AccountDesk.listed(.deepSeek, stored: [firstID]) == [.deepSeek] && AgentProvider.openAICompatibleEndpoint(7).storeID == "openai-compatible.7")
         #expect(CredentialProviderID.endpointNumber("openai-compatible.7") == 7 && CredentialProviderID.endpointNumber(firstID) == nil && CredentialInbox.isKnown("openai-compatible.7") && !CredentialInbox.isKnown("openai-compatible.100"))
 
-        let first = Self.creds("sk-FIRST-SECRET", extras: ["baseUrl": .string("https://one.example.invalid/v1"), "defaultModel": .string("model-one")])
+        let first = Self.creds("sk-FIRST-SECRET", extras: ["baseUrl": .string("https://one.example.invalid/v1"), "defaultModel": .string("model-one"), "customName": .string("Endpoint One")])
         let store = DeliveredCredentialSource([firstID: first]), desk = Self.makeDesk(store: store)
         func endpoints() async -> [AgentAccount] {
             await desk.list().accounts.filter { $0.provider.kind == .openAICompatible }
@@ -423,13 +426,14 @@ struct AccountDeskTests {
 
         let rec = try await Self.start(desk, second, id: "endpoint-2")
         #expect(rec.events[0].payload?["fields"] == Self.openAICompatibleFields)
-        try await Self.finish(desk, "endpoint-2", [.apiKey: "sk-SECOND-SECRET", .baseURL: "https://two.example.invalid/v1", .defaultModel: "model-two"], rec: rec)
+        try await Self.finish(desk, "endpoint-2", [.apiKey: "sk-SECOND-SECRET", .baseURL: "https://two.example.invalid/v1", .defaultModel: "model-two", .customName: "Endpoint Two"], rec: rec)
         let storedFirst = await store.credentials(for: "openai-compatible"), stored = try #require(await store.credentials(for: "openai-compatible.2"))
-        #expect(rec.state == .succeeded && !rec.transcript.contains("SECRET") && storedFirst == first && stored.access == "sk-SECOND-SECRET" && stored.extras["baseUrl"] == .string("https://two.example.invalid/v1"))
+        #expect(rec.state == .succeeded && !rec.transcript.contains("SECRET") && storedFirst == first && stored.access == "sk-SECOND-SECRET" && stored.extras["baseUrl"] == .string("https://two.example.invalid/v1") && stored.extras["customName"] == .string("Endpoint Two"))
 
         let both = await endpoints()
-        #expect(both.map(\.provider) == [.openAICompatible, second, .openAICompatibleEndpoint(3)] && both.map(\.account) == ["one.example.invalid", "two.example.invalid", nil] && both.map(\.models) == [["model-one"], ["model-two"], nil])
-        #expect(try await desk.apiConfiguration(for: second).values["baseUrl"] == "https://two.example.invalid/v1")
+        #expect(both.map(\.provider) == [.openAICompatible, second, .openAICompatibleEndpoint(3)] && both.map(\.account) == ["one.example.invalid", "two.example.invalid", nil] && both.map(\.customName) == ["Endpoint One", "Endpoint Two", nil] && both.map(\.models) == [["model-one"], ["model-two"], nil])
+        let secondConfiguration = try await desk.apiConfiguration(for: second).values
+        #expect(secondConfiguration["baseUrl"] == "https://two.example.invalid/v1" && secondConfiguration["customName"] == "Endpoint Two")
         #expect(try await desk.apiConfiguration(for: .openAICompatible).values["apiKey"] == "sk-FIRST-SECRET")
 
         let manager = OAuthManager(source: store)

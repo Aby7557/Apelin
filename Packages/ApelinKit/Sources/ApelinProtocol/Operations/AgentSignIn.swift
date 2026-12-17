@@ -23,6 +23,7 @@ public enum AgentSignInField: String, Codable, Sendable, CaseIterable {
     case baseURL = "baseUrl"
     case defaultModel, callbackURL
     case apiProtocol
+    case customName
 }
 
 /// 自定义端点显式选择协议；缺失字段的旧配置继续使用 Chat Completions。
@@ -37,6 +38,7 @@ public struct AgentAccount: Codable, Sendable, Equatable {
     public var alternativeMethods: [AgentSignInMethod]?
     public var signedIn: Bool
     public var account: String?
+    public var customName: String?
     public var expiresAt: Date?
     public var models: [String]?
     public var usesAPIKey: Bool?
@@ -48,12 +50,12 @@ public struct AgentAccount: Codable, Sendable, Equatable {
 
     public init(
         provider: AgentProvider, method: AgentSignInMethod, alternativeMethods: [AgentSignInMethod]? = nil,
-        signedIn: Bool, account: String? = nil, expiresAt: Date? = nil, models: [String]? = nil,
+        signedIn: Bool, account: String? = nil, customName: String? = nil, expiresAt: Date? = nil, models: [String]? = nil,
         usesAPIKey: Bool? = nil, reasoningEfforts: [String: [AgentReasoningEffort]]? = nil,
         serviceTiers: [String: [AgentServiceTier]]? = nil,
     ) {
         self.provider = provider; self.method = method; self.alternativeMethods = alternativeMethods
-        self.signedIn = signedIn; self.account = account; self.expiresAt = expiresAt; self.models = models
+        self.signedIn = signedIn; self.account = account; self.customName = customName; self.expiresAt = expiresAt; self.models = models
         self.usesAPIKey = usesAPIKey; self.reasoningEfforts = reasoningEfforts; self.serviceTiers = serviceTiers
     }
 }

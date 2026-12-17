@@ -58,7 +58,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
             return
         }
         let shown = query.isEmpty ? accounts : accounts.filter {
-            $0.provider.displayName.localizedStandardContains(query) || ($0.account ?? "").localizedStandardContains(query)
+            $0.provider.displayName.localizedStandardContains(query) || ($0.account ?? "").localizedStandardContains(query) || ($0.customName ?? "").localizedStandardContains(query)
         }
         let groups: [(id: String, title: String, items: [AgentAccount])] = [
             ("signedIn", String(localized: "Signed In"), shown.filter(\.signedIn)),
@@ -74,7 +74,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
         apply(groups.enumerated().map { index, group in
             FormSection(group.id, header: group.title, footer: index == groups.count - 1 ? footer : nil, rows: group.items.map { account in
                 .value(
-                    account.provider.rawValue, title: account.provider.displayName,
+                    account.provider.rawValue, title: account.customName ?? account.provider.displayName,
                     detail: account.signedIn ? Self.signedInLine(account) : nil,
                     style: account.signedIn ? .stacked : .plain,
                     image: account.provider.icon.map { .rendered($0, id: account.provider.rawValue) }, imageMaxSize: 29, reserveImageSize: true,
@@ -86,7 +86,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
                             $0.showsMenuAsPrimaryAction = true
                             $0.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] in $0(self?.accountActions(account) ?? []) }])
                             $0.frame = CGRect(x: 0, y: 0, width: 32, height: 44)
-                            $0.accessibilityLabel = String(localized: "\(account.provider.displayName) Options")
+                            $0.accessibilityLabel = String(localized: "\(account.customName ?? account.provider.displayName) Options")
                         }
                     } : nil,
                     menu: account.signedIn ? { [weak self] in UIMenu(children: self?.accountActions(account) ?? []) } : nil,
@@ -122,7 +122,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
 
     private func confirmSignOut(_ account: AgentAccount) {
         let provider = account.provider
-        let name = provider.kind == .openAICompatible ? account.account ?? provider.displayName : provider.displayName
+        let name = provider.kind == .openAICompatible ? account.customName ?? account.account ?? provider.displayName : provider.displayName
         presentConfirmation(
             title: "Sign Out of \(name)?", message: "Agent sessions that use it stop working until you sign in again.",
             confirmTitle: "Sign Out", destructive: true,

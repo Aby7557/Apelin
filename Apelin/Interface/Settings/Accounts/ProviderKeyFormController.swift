@@ -17,9 +17,16 @@ final class ProviderKeyFormController: FormTableController {
     private let alternatives: [AgentSignInMethod]
     private let initialValues: [String: String]
     private var fields: [AgentSignInField: UITextField] = [:]
+    private var formSections: [FormSection] = []
     private let abyssResponsesHasProtocol: Bool
     private var abyssResponsesProtocol = AbyssResponsesAPIProtocol.chatCompletions
-    private let abyssResponsesProtocolButton = UIButton(type: .system)
+    private let abyssResponsesProtocolButton = UIButton(configuration: .gray()).then {
+        $0.configuration?.title = String(localized: "Switch")
+        $0.configuration?.image = UIImage(systemName: "arrow.left.arrow.right")
+        $0.configuration?.imagePadding = 6
+        $0.configuration?.buttonSize = .small
+        $0.accessibilityLabel = String(localized: "Switch API Protocol")
+    }
 
     @objc dynamic lazy var submitItem = UIBarButtonItem.text(String(localized: "Fetch Models")) { [weak self] in self?.submit() }.then {
         $0.tintColor = .tintColor
@@ -41,10 +48,17 @@ final class ProviderKeyFormController: FormTableController {
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 52
         var sections: [FormSection] = keys.enumerated().map { index, key in
+            let keyboard: UIKeyboardType = if key.field == .baseURL {
+                .URL
+            } else if key.field == .customName {
+                .default
+            } else {
+                .asciiCapable
+            }
             let field = UITextField.formField(
-                placeholder: key.placeholder ?? (key.required ? key.field.title : String(localized: "\(key.field.title) (Optional)")),
+                placeholder: key.placeholder ?? (key.field == .customName ? String(localized: "Custom Name (Optional)") : (key.required ? key.field.title : String(localized: "\(key.field.title) (Optional)"))),
                 accessibilityLabel: key.field.title, text: initialValues[key.field.rawValue] ?? key.defaultValue,
-                secure: key.secure, keyboard: key.field == .baseURL ? .URL : .asciiCapable,
+                secure: key.secure, keyboard: keyboard,
                 contentType: key.field == .baseURL ? .URL : nil, returnKey: index == keys.count - 1 ? .go : .next,
                 onChange: { [weak self] in self?.updateSubmit() }, onReturn: { [weak self] in self?.advance(from: index) },
             )
@@ -54,10 +68,8 @@ final class ProviderKeyFormController: FormTableController {
             ])
         }
         if abyssResponsesHasProtocol {
-            abyssResponsesUpdateProtocolMenu()
-            sections.append(FormSection("apiProtocol", header: AgentSignInField.apiProtocol.title, rows: [
-                .view("apiProtocol", cell: .formField(abyssResponsesProtocolButton)),
-            ]))
+            abyssResponsesProtocolButton.addAction(UIAction { [weak self] _ in self?.toggleAPIProtocol() }, for: .primaryActionTriggered)
+            sections.append(FormSection("apiProtocol", header: AgentSignInField.apiProtocol.title, rows: [protocolRow]))
         }
         if !alternatives.isEmpty {
             sections.append(FormSection("methods", rows: alternatives.map { method in
@@ -68,8 +80,9 @@ final class ProviderKeyFormController: FormTableController {
                 }
             }))
         }
+        formSections = sections
+        apply(formSections, animatingDifferences: false)
         updateSubmit()
-        apply(sections, animatingDifferences: false)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -79,22 +92,25 @@ final class ProviderKeyFormController: FormTableController {
         }
     }
 
-    private func abyssResponsesUpdateProtocolMenu() {
-        let title: (AbyssResponsesAPIProtocol) -> String = { $0 == .responses ? "Responses" : "Chat Completions" }
-        abyssResponsesProtocolButton.setTitle(title(abyssResponsesProtocol), for: .normal)
-        abyssResponsesProtocolButton.accessibilityLabel = AgentSignInField.apiProtocol.title
-        abyssResponsesProtocolButton.accessibilityValue = title(abyssResponsesProtocol)
-        abyssResponsesProtocolButton.titleLabel?.font = .preferredFont(forTextStyle: .body)
-        abyssResponsesProtocolButton.titleLabel?.adjustsFontForContentSizeCategory = true
-        abyssResponsesProtocolButton.titleLabel?.numberOfLines = 0
-        abyssResponsesProtocolButton.showsMenuAsPrimaryAction = true
-        abyssResponsesProtocolButton.menu = UIMenu(children: AbyssResponsesAPIProtocol.allCases.map { option in
-            UIAction(title: title(option), state: option == abyssResponsesProtocol ? .on : .off) { [weak self] _ in
-                guard let self, !isSubmitting else { return }
-                abyssResponsesProtocol = option
-                abyssResponsesUpdateProtocolMenu()
-            }
-        })
+    private var abyssResponsesProtocolTitle: String {
+        abyssResponsesProtocol == .responses ? String(localized: "Responses") : String(localized: "Chat Completions")
+    }
+
+    private var protocolRow: FormRow {
+        abyssResponsesProtocolButton.accessibilityValue = abyssResponsesProtocolTitle
+        return .value(
+            "protocol.toggle", title: abyssResponsesProtocolTitle, style: .plain,
+            accessoryView: { [weak self] in self?.abyssResponsesProtocolButton ?? UIButton(type: .system) },
+        )
+    }
+
+    private func toggleAPIProtocol() {
+        guard !isSubmitting else { return }
+        abyssResponsesProtocol = abyssResponsesProtocol == .responses ? .chatCompletions : .responses
+        abyssResponsesProtocolButton.accessibilityValue = abyssResponsesProtocolTitle
+        guard let section = formSections.firstIndex(where: { $0.id == "apiProtocol" }) else { return }
+        formSections[section].rows = [protocolRow]
+        apply(formSections, changedIDs: ["protocol.toggle"])
     }
 
     private var values: [AgentSignInField: String] {
@@ -117,6 +133,10 @@ final class ProviderKeyFormController: FormTableController {
         submitItem.isEnabled = isReady && !isSubmitting
         fields.values.forEach { $0.isEnabled = !isSubmitting }
         abyssResponsesProtocolButton.isEnabled = !isSubmitting
+        if abyssResponsesHasProtocol, let section = formSections.firstIndex(where: { $0.id == "apiProtocol" }) {
+            formSections[section].rows = [protocolRow]
+            apply(formSections, changedIDs: ["protocol.toggle"])
+        }
     }
 
     @objc private dynamic func advance(from index: Int) {

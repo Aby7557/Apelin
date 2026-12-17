@@ -49,6 +49,9 @@ actor AccountDesk {
                 // An undecodable item stays marked signed in so Sign Out can remove it.
                 if account.signedIn, let credentials = try? await store.credentials(for: provider.storeID) {
                     account.account = Self.accountLabel(provider, credentials)
+                    if provider.kind == .openAICompatible, case let .string(name)? = credentials.extras[AgentSignInField.customName.rawValue] {
+                        account.customName = name
+                    }
                     account.expiresAt = Self.lapses(credentials)
                     account.models = ProviderModels.list(provider, credentials: credentials)
                     account.reasoningEfforts = ProviderModels.reasoningEfforts(provider, credentials: credentials)
@@ -259,6 +262,8 @@ actor AccountDesk {
                 guard value.count <= 256, !value.unicodeScalars.contains(where: Self.isSpaceOrControl) else { throw ApelinError(.badRequest, "Enter a valid model ID without spaces or line breaks.") }
             case .apiProtocol:
                 guard AbyssResponsesAPIProtocol(rawValue: value) != nil else { throw ApelinError(.badRequest, "Choose Chat Completions or Responses.") }
+            case .customName:
+                guard value.count <= 80, !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw ApelinError(.badRequest, "Enter a name with no line breaks or control characters, up to 80 characters.") }
             case .callbackURL:
                 throw ApelinError(.badRequest, "\(provider.rawValue) does not ask for \(field.field.rawValue)")
             }
@@ -274,6 +279,7 @@ actor AccountDesk {
         case .defaultModel: "Enter a model ID."
         case .callbackURL: "Paste the address the browser opened."
         case .apiProtocol: "Choose Chat Completions or Responses."
+        case .customName: "Enter a custom name."
         }
     }
 
@@ -283,7 +289,7 @@ actor AccountDesk {
 
     static func apiKeyCredentials(_ values: [AgentSignInField: String]) -> OAuthCredentials {
         var credentials = OAuthCredentials(access: values[.apiKey] ?? "", refresh: "", expires: .max)
-        for field in [AgentSignInField.baseURL, .defaultModel, .apiProtocol] {
+        for field in [AgentSignInField.baseURL, .defaultModel, .apiProtocol, .customName] {
             if let value = values[field] {
                 credentials.extras[field.rawValue] = .string(value)
             }
