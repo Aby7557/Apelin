@@ -12,6 +12,15 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      package_set:
+        description: "What to build"
+        required: true
+        type: choice
+        options:
+          - full
+          - roothide-main
+        default: full
 
 permissions:
   contents: read
@@ -36,6 +45,7 @@ jobs:
   # Seconds, where the build takes minutes, so a broken host test says so
   # long before the packages would.
   test:
+    if: inputs.package_set != 'roothide-main'
     name: Host tests
     runs-on: xcode-27
     timeout-minutes: 60
@@ -59,6 +69,7 @@ jobs:
   # nothing; on an older Foundation unpacking a toolchain ran out of memory.
   # The runtime is kept between runs: its first download is 5.4 GB.
   old-runtime:
+    if: inputs.package_set != 'roothide-main'
     name: Old iOS runtime
     runs-on: xcode-27
     timeout-minutes: 45
@@ -128,16 +139,21 @@ jobs:
             brew install "${formulae[@]}"
           fi
 
-      # The harness runs in the job beside this one. deb-all packages the IDE
-      # for both flavours, then every extension: the development extensions
-      # (their templates built with the iPhoneOS SDK first) and the agent
-      # tool extensions, each read back and verified.
+      # The full build checks both flavours and every extension. The focused
+      # RootHide run builds only the main arm64e package; its make target still
+      # performs project checks, host harness tests, build, packaging and verify.
+      - name: Build and verify the RootHide main package only
+        if: inputs.package_set == 'roothide-main'
+        run: make deb-roothide CONFIGURATION=Release DERIVED_DATA="$DERIVED_DATA" BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+
       - name: Build, package and verify the IDE and every extension
+        if: inputs.package_set != 'roothide-main'
         run: make deb-all CONFIGURATION=Release SKIP_HARNESS=1 DERIVED_DATA="$DERIVED_DATA" BUILD_NUMBER="$GITHUB_RUN_NUMBER"
 
       # Both flavours package the one build, and neither strip nor ldid touches
       # LC_UUID, so one set of dSYMs matches every shipped binary.
       - name: Archive dSYMs
+        if: inputs.package_set != 'roothide-main'
         shell: bash
         run: |
           set -euo pipefail
@@ -145,7 +161,20 @@ jobs:
           cd "$DERIVED_DATA/Build/Products/Release-iphoneos"
           zip -qry "$GITHUB_WORKSPACE/build/Packages/Apelin_${version}_dSYMs.zip" ./*.dSYM
 
-      - name: Write checksums
+      - name: Write checksums for RootHide main package
+        if: inputs.package_set == 'roothide-main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/Packages
+          shopt -s nullglob
+          packages=(wiki.qaq.apelin_*_iphoneos-arm64e.deb)
+          [[ ${#packages[@]} -eq 1 ]]
+          shasum -a 256 "${packages[0]}" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Write checksums for full package set
+        if: inputs.package_set != 'roothide-main'
         shell: bash
         run: |
           set -euo pipefail
@@ -153,7 +182,19 @@ jobs:
           shasum -a 256 ./*.deb ./*_source.tar.xz ./*_dSYMs.zip ./*_Templates.tar.zst > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Upload Debian packages
+      - name: Upload RootHide main package only
+        if: inputs.package_set == 'roothide-main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apelin-roothide-main-${{ github.sha }}
+          path: |
+            build/Packages/wiki.qaq.apelin_*_iphoneos-arm64e.deb
+            build/Packages/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload full Debian package set
+        if: inputs.package_set != 'roothide-main'
         uses: actions/upload-artifact@v4
         with:
           name: apelin-${{ github.sha }}
