@@ -103,7 +103,7 @@ public struct AgentCustomNameUpdateRequest: OperationRequest {
 public struct AgentModelListRequest: OperationRequest {
     public typealias Response = AgentModelListResponse
     public static let operation = AppOperation.agentModelList
-    public var provider: AgentProvider
+    public static let maximumLimitsAsked = 256
     public var limitsFor: [String]?
     public init(provider: AgentProvider, limitsFor: [String]? = nil) {
         self.provider = provider; self.limitsFor = limitsFor
