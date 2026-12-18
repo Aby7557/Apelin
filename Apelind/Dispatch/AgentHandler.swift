@@ -24,7 +24,7 @@ enum AgentHandler {
             }
             return reply
         case .agentRunCode: return await runCode(request, host: host)
-        case .agentCredentialImport, .agentAccountList, .agentSkillList, .agentAPIConfiguration, .agentModelList, .agentSignOut:
+        case .agentCredentialImport, .agentAccountList, .agentSkillList, .agentAPIConfiguration, .agentCustomNameUpdate, .agentModelList, .agentSignOut:
             return await host.forward(request, to: .agent, instance: credentialInstance)
         case .agentModelActivate: return await startCredentialTask(request, AgentModelActivateRequest.self, host: host)
         case .agentSignIn: return await startCredentialTask(request, AgentSignInRequest.self, host: host)
