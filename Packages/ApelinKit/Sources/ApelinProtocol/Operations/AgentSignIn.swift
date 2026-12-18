@@ -105,7 +105,8 @@ public struct AgentModelListRequest: OperationRequest {
     public static let operation = AppOperation.agentModelList
     public static let maximumLimitsAsked = 256
     public var provider: AgentProvider
-    public var limitsFor: [String]? {
+    public var limitsFor: [String]?
+    public init(provider: AgentProvider, limitsFor: [String]? = nil) {
         self.provider = provider; self.limitsFor = limitsFor
     }
 }
