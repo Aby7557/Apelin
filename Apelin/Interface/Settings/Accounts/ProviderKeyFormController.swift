@@ -20,12 +20,16 @@ final class ProviderKeyFormController: FormTableController {
     private var formSections: [FormSection] = []
     private let abyssResponsesHasProtocol: Bool
     private var abyssResponsesProtocol = AbyssResponsesAPIProtocol.chatCompletions
-    private let abyssResponsesProtocolButton = UIButton(configuration: .gray()).then {
-        $0.configuration?.title = String(localized: "Switch")
-        $0.configuration?.image = UIImage(systemName: "arrow.left.arrow.right")
-        $0.configuration?.imagePadding = 6
-        $0.configuration?.buttonSize = .small
-        $0.accessibilityLabel = String(localized: "Switch API Protocol")
+    private let abyssResponsesProtocolButton = UIButton(configuration: .plain()).then {
+        $0.configuration?.buttonSize = .medium
+        $0.configuration?.image = UIImage(systemName: "chevron.up.chevron.down")
+        $0.configuration?.imagePlacement = .trailing
+        $0.configuration?.imagePadding = 4
+        $0.configuration?.contentInsets = .zero
+        $0.showsMenuAsPrimaryAction = true
+        $0.setContentHuggingPriority(.required, for: .horizontal)
+        $0.setContentCompressionResistancePriority(.required, for: .horizontal)
+        $0.accessibilityLabel = String(localized: "API Protocol")
     }
 
     @objc dynamic lazy var submitItem = UIBarButtonItem.text(String(localized: "Fetch Models")) { [weak self] in self?.submit() }.then {
@@ -68,7 +72,7 @@ final class ProviderKeyFormController: FormTableController {
             ])
         }
         if abyssResponsesHasProtocol {
-            abyssResponsesProtocolButton.addAction(UIAction { [weak self] _ in self?.toggleAPIProtocol() }, for: .primaryActionTriggered)
+            updateAPIProtocolButton()
             sections.append(FormSection("apiProtocol", header: AgentSignInField.apiProtocol.title, rows: [protocolRow]))
         }
         if !alternatives.isEmpty {
@@ -93,21 +97,33 @@ final class ProviderKeyFormController: FormTableController {
     }
 
     private var abyssResponsesProtocolTitle: String {
-        abyssResponsesProtocol == .responses ? String(localized: "Responses") : String(localized: "Chat Completions")
+        abyssResponsesProtocol == .responses ? String(localized: "Responses") + " API" : String(localized: "Chat Completions")
+    }
+
+    private func updateAPIProtocolButton() {
+        abyssResponsesProtocolButton.configuration?.title = abyssResponsesProtocolTitle
+        abyssResponsesProtocolButton.menu = UIMenu(options: .singleSelection, children: [
+            UIAction(title: String(localized: "Chat Completions"), state: abyssResponsesProtocol == .chatCompletions ? .on : .off) { [weak self] _ in
+                self?.selectAPIProtocol(.chatCompletions)
+            },
+            UIAction(title: String(localized: "Responses") + " API", state: abyssResponsesProtocol == .responses ? .on : .off) { [weak self] _ in
+                self?.selectAPIProtocol(.responses)
+            },
+        ])
+        abyssResponsesProtocolButton.accessibilityValue = abyssResponsesProtocolTitle
     }
 
     private var protocolRow: FormRow {
-        abyssResponsesProtocolButton.accessibilityValue = abyssResponsesProtocolTitle
+        updateAPIProtocolButton()
         return .value(
-            "protocol.toggle", title: abyssResponsesProtocolTitle, style: .plain,
+            "protocol.toggle", title: AgentSignInField.apiProtocol.title, style: .plain,
             accessoryView: { [weak self] in self?.abyssResponsesProtocolButton ?? UIButton(type: .system) },
         )
     }
 
-    private func toggleAPIProtocol() {
-        guard !isSubmitting else { return }
-        abyssResponsesProtocol = abyssResponsesProtocol == .responses ? .chatCompletions : .responses
-        abyssResponsesProtocolButton.accessibilityValue = abyssResponsesProtocolTitle
+    private func selectAPIProtocol(_ value: AbyssResponsesAPIProtocol) {
+        guard !isSubmitting, value != abyssResponsesProtocol else { return }
+        abyssResponsesProtocol = value
         guard let section = formSections.firstIndex(where: { $0.id == "apiProtocol" }) else { return }
         formSections[section].rows = [protocolRow]
         apply(formSections, changedIDs: ["protocol.toggle"])
