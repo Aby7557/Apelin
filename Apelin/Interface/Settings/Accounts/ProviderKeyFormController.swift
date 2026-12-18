@@ -26,7 +26,7 @@ final class ProviderKeyFormController: FormTableController {
     }
 
     init(keys: [SignInProgress.KeyField], alternatives: [AgentSignInMethod], initialValues: [String: String] = [:]) {
-        self.keys = keys.filter { $0.field != .defaultModel && $0.field != .apiProtocol }
+        self.keys = keys.filter { $0.field != .defaultModel && $0.field != .apiProtocol && $0.field != .customName }
         self.abyssResponsesHasProtocol = keys.contains { $0.field == .apiProtocol }
         self.abyssResponsesProtocol = AbyssResponsesAPIProtocol(rawValue: initialValues[AgentSignInField.apiProtocol.rawValue] ?? "") ?? .chatCompletions
         self.alternatives = alternatives
@@ -89,27 +89,32 @@ final class ProviderKeyFormController: FormTableController {
 
     private var protocolRow: FormRow {
         .value(
-            "protocol.toggle", title: AgentSignInField.apiProtocol.title, detail: abyssResponsesProtocolTitle,
-            style: .value1, accessory: .disclosureIndicator,
-            onSelect: { [weak self] in self?.showAPIProtocolPicker() },
+            "protocol.toggle", title: String(localized: "API Protocol"),
+            accessoryView: { [weak self] in
+                guard let self else { return UIView() }
+                let button = UIButton(type: .system)
+                button.setTitle(abyssResponsesProtocolTitle, for: .normal)
+                button.setImage(UIImage(systemName: "chevron.up.chevron.down"), for: .normal)
+                button.semanticContentAttribute = .forceRightToLeft
+                button.imageEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: -4)
+                button.showsMenuAsPrimaryAction = true
+                button.menu = protocolMenu
+                button.isEnabled = !isSubmitting
+                button.sizeToFit()
+                return button
+            },
         )
     }
 
-    private func showAPIProtocolPicker() {
-        guard !isSubmitting else { return }
-        let picker = UIAlertController(title: AgentSignInField.apiProtocol.title, message: nil, preferredStyle: .actionSheet)
-        picker.addAction(UIAlertAction(title: String(localized: "Chat Completions"), style: .default) { [weak self] _ in
-            self?.selectAPIProtocol(.chatCompletions)
-        })
-        picker.addAction(UIAlertAction(title: String(localized: "Responses") + " API", style: .default) { [weak self] _ in
-            self?.selectAPIProtocol(.responses)
-        })
-        picker.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
-        if let popover = picker.popoverPresentationController {
-            popover.sourceView = view
-            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
-        }
-        present(picker, animated: true)
+    private var protocolMenu: UIMenu {
+        UIMenu(children: [
+            UIAction(title: String(localized: "Chat Completions"), state: abyssResponsesProtocol == .chatCompletions ? .on : .off) { [weak self] _ in
+                self?.selectAPIProtocol(.chatCompletions)
+            },
+            UIAction(title: String(localized: "Responses") + " API", state: abyssResponsesProtocol == .responses ? .on : .off) { [weak self] _ in
+                self?.selectAPIProtocol(.responses)
+            },
+        ])
     }
 
     private func selectAPIProtocol(_ value: AbyssResponsesAPIProtocol) {
