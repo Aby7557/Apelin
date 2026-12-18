@@ -20,18 +20,6 @@ final class ProviderKeyFormController: FormTableController {
     private var formSections: [FormSection] = []
     private let abyssResponsesHasProtocol: Bool
     private var abyssResponsesProtocol = AbyssResponsesAPIProtocol.chatCompletions
-    private let abyssResponsesProtocolButton = UIButton(configuration: .plain()).then {
-        $0.configuration?.buttonSize = .medium
-        $0.configuration?.image = UIImage(systemName: "chevron.up.chevron.down")
-        $0.configuration?.imagePlacement = .trailing
-        $0.configuration?.imagePadding = 4
-        $0.configuration?.contentInsets = .zero
-        $0.showsMenuAsPrimaryAction = true
-        $0.setContentHuggingPriority(.required, for: .horizontal)
-        $0.setContentCompressionResistancePriority(.required, for: .horizontal)
-        $0.accessibilityLabel = String(localized: "API Protocol")
-    }
-
     @objc dynamic lazy var submitItem = UIBarButtonItem.text(String(localized: "Fetch Models")) { [weak self] in self?.submit() }.then {
         $0.tintColor = .tintColor
         $0.accessibilityLabel = String(localized: "Fetch Models")
@@ -72,8 +60,7 @@ final class ProviderKeyFormController: FormTableController {
             ])
         }
         if abyssResponsesHasProtocol {
-            updateAPIProtocolButton()
-            sections.append(FormSection("apiProtocol", header: AgentSignInField.apiProtocol.title, rows: [protocolRow]))
+            sections.append(FormSection("apiProtocol", rows: [protocolRow]))
         }
         if !alternatives.isEmpty {
             sections.append(FormSection("methods", rows: alternatives.map { method in
@@ -100,25 +87,29 @@ final class ProviderKeyFormController: FormTableController {
         abyssResponsesProtocol == .responses ? String(localized: "Responses") + " API" : String(localized: "Chat Completions")
     }
 
-    private func updateAPIProtocolButton() {
-        abyssResponsesProtocolButton.configuration?.title = abyssResponsesProtocolTitle
-        abyssResponsesProtocolButton.menu = UIMenu(options: .singleSelection, children: [
-            UIAction(title: String(localized: "Chat Completions"), state: abyssResponsesProtocol == .chatCompletions ? .on : .off) { [weak self] _ in
-                self?.selectAPIProtocol(.chatCompletions)
-            },
-            UIAction(title: String(localized: "Responses") + " API", state: abyssResponsesProtocol == .responses ? .on : .off) { [weak self] _ in
-                self?.selectAPIProtocol(.responses)
-            },
-        ])
-        abyssResponsesProtocolButton.accessibilityValue = abyssResponsesProtocolTitle
+    private var protocolRow: FormRow {
+        .value(
+            "protocol.toggle", title: AgentSignInField.apiProtocol.title, detail: abyssResponsesProtocolTitle,
+            style: .value1, accessory: .disclosureIndicator,
+            onSelect: { [weak self] in self?.showAPIProtocolPicker() },
+        )
     }
 
-    private var protocolRow: FormRow {
-        updateAPIProtocolButton()
-        return .value(
-            "protocol.toggle", title: AgentSignInField.apiProtocol.title, style: .plain,
-            accessoryView: { [weak self] in self?.abyssResponsesProtocolButton ?? UIButton(type: .system) },
-        )
+    private func showAPIProtocolPicker() {
+        guard !isSubmitting else { return }
+        let picker = UIAlertController(title: AgentSignInField.apiProtocol.title, message: nil, preferredStyle: .actionSheet)
+        picker.addAction(UIAlertAction(title: String(localized: "Chat Completions"), style: .default) { [weak self] _ in
+            self?.selectAPIProtocol(.chatCompletions)
+        })
+        picker.addAction(UIAlertAction(title: String(localized: "Responses") + " API", style: .default) { [weak self] _ in
+            self?.selectAPIProtocol(.responses)
+        })
+        picker.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let popover = picker.popoverPresentationController {
+            popover.sourceView = view
+            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+        }
+        present(picker, animated: true)
     }
 
     private func selectAPIProtocol(_ value: AbyssResponsesAPIProtocol) {
@@ -148,7 +139,6 @@ final class ProviderKeyFormController: FormTableController {
     @objc private dynamic func updateSubmit() {
         submitItem.isEnabled = isReady && !isSubmitting
         fields.values.forEach { $0.isEnabled = !isSubmitting }
-        abyssResponsesProtocolButton.isEnabled = !isSubmitting
         if abyssResponsesHasProtocol, let section = formSections.firstIndex(where: { $0.id == "apiProtocol" }) {
             formSections[section].rows = [protocolRow]
             apply(formSections, changedIDs: ["protocol.toggle"])

@@ -89,9 +89,19 @@ public struct AgentAPIConfigurationResponse: Codable, Sendable {
     }
 }
 
+public struct AgentCustomNameUpdateRequest: OperationRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.agentCustomNameUpdate
+    public var provider: AgentProvider
+    public var customName: String
+
+    public init(provider: AgentProvider, customName: String) {
+        self.provider = provider; self.customName = customName
+    }
+}
+
 public struct AgentModelListRequest: OperationRequest {
     public typealias Response = AgentModelListResponse
-    public static let operation = AppOperation.agentModelList
     public static let maximumLimitsAsked = 256
     public var provider: AgentProvider
     public var limitsFor: [String]?
@@ -164,6 +174,10 @@ public extension ApelinService {
 
     func agentAPIConfiguration(provider: AgentProvider) async throws -> AgentAPIConfigurationResponse {
         try await send(AgentAPIConfigurationRequest(provider: provider))
+    }
+
+    func agentCustomNameUpdate(provider: AgentProvider, customName: String) async throws {
+        _ = try await send(AgentCustomNameUpdateRequest(provider: provider, customName: customName))
     }
 
     func agentModelList(provider: AgentProvider, limitsFor: [String]? = nil) async throws -> AgentModelListResponse {

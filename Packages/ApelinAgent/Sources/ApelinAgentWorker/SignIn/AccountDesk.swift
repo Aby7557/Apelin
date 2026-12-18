@@ -115,6 +115,22 @@ actor AccountDesk {
         return AgentAPIConfigurationResponse(values: values)
     }
 
+    func updateCustomName(_ customName: String, for provider: AgentProvider) async throws {
+        guard provider.kind == .openAICompatible else { throw ApelinError(.denied, "Custom names are only available for OpenAI-compatible API endpoints.") }
+        let name = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.count <= 80, !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+            throw ApelinError(.badRequest, "Enter a name with no line breaks or control characters, up to 80 characters.")
+        }
+        guard var credentials = try await store.credentials(for: provider.storeID) else { throw ApelinError(.notFound, "No saved API configuration was found.") }
+        if name.isEmpty {
+            credentials.extras.removeValue(forKey: AgentSignInField.customName.rawValue)
+        } else {
+            credentials.extras[AgentSignInField.customName.rawValue] = .string(name)
+        }
+        do { try await store.store(credentials, for: provider.storeID) }
+        catch { throw ApelinError(.internal, "Unable to save the custom name: \(error.localizedDescription). Try again.") }
+    }
+
     func signOut(_ provider: AgentProvider) async throws {
         do { try await store.remove(provider.storeID) }
         catch { throw ApelinError(.internal, "Unable to remove the saved sign-in: \(error.localizedDescription). Try again.") }

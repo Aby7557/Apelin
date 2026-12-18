@@ -44,8 +44,8 @@ extension UIViewController {
 
     func presentTextInput(
         title: String.LocalizationValue, message: String.LocalizationValue, placeholder: String.LocalizationValue,
-        doneTitle: String.LocalizationValue, onConfirm: @escaping @MainActor (String) -> Void,
+        text: String = "", doneTitle: String.LocalizationValue, onConfirm: @escaping @MainActor (String) -> Void,
     ) {
-        present(AlertInputViewController(title: title, message: message, placeholder: placeholder, text: "", doneButtonText: doneTitle, onConfirm: onConfirm), animated: true)
+        present(AlertInputViewController(title: title, message: message, placeholder: placeholder, text: text, doneButtonText: doneTitle, onConfirm: onConfirm), animated: true)
     }
 }

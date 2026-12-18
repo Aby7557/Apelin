@@ -89,6 +89,7 @@ public enum AgentWorker {
                 SkillCatalog.listing(userDirectory: ApelinDataRoot(home: URL(fileURLWithPath: context.assignment.home, isDirectory: true)).skills)
             }
         case .agentAPIConfiguration: await WorkerMain.serve(AgentAPIConfigurationRequest.self, request) { try await accounts.apiConfiguration(for: $0.provider) }
+        case .agentCustomNameUpdate: await serveAcknowledged(AgentCustomNameUpdateRequest.self, request) { try await accounts.updateCustomName($0.customName, for: $0.provider) }
         case .agentModelList: await WorkerMain.serve(AgentModelListRequest.self, request) { try await accounts.models(for: $0.provider, limitsFor: $0.limitsFor ?? []) }
         case .agentModelActivate:
             await serveSignInTask(AgentModelActivateRequest.self, request, missing: "model verification requires a task") {

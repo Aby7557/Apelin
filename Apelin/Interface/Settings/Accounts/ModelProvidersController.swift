@@ -104,13 +104,36 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
     }
 
     private func accountActions(_ account: AgentAccount) -> [UIMenuElement] {
-        [
+        var actions: [UIMenuElement] = [
             UIAction(title: String(localized: "Edit"), image: UIImage(systemName: account.isAPIKeyAccount ? "pencil" : "arrow.clockwise")) { [weak self] _ in self?.signIn(account) },
             UIAction(title: String(localized: "Models"), image: UIImage(systemName: "checklist")) { [weak self] _ in self?.presentPageAsFormSheet(ModelActivationController(account: account)) },
-            UIMenu(options: .displayInline, children: [
-                UIAction(title: String(localized: "Sign Out"), image: UIImage(systemName: "rectangle.portrait.and.arrow.right"), attributes: .destructive) { [weak self] _ in self?.confirmSignOut(account) },
-            ]),
         ]
+        if account.provider.kind == .openAICompatible {
+            actions.append(UIAction(title: String(localized: "Custom Name"), image: UIImage(systemName: "character.cursor.ibeam")) { [weak self] _ in
+                self?.editCustomName(account)
+            })
+        }
+        actions.append(UIMenu(options: .displayInline, children: [
+            UIAction(title: String(localized: "Sign Out"), image: UIImage(systemName: "rectangle.portrait.and.arrow.right"), attributes: .destructive) { [weak self] _ in self?.confirmSignOut(account) },
+        ]))
+        return actions
+    }
+
+    private func editCustomName(_ account: AgentAccount) {
+        presentTextInput(
+            title: "Custom Name", message: "Custom Name", placeholder: "Custom Name", text: account.customName ?? "", doneTitle: "Save",
+        ) { [weak self] value in
+            guard let self else { return }
+            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            Task { [weak self] in
+                do {
+                    try await ApelinService.app.agentCustomNameUpdate(provider: account.provider, customName: name)
+                    self?.reloadAccounts()
+                } catch {
+                    self?.presentNotice(title: "Check the Details", message: error.readableMessage)
+                }
+            }
+        }
     }
 
     private func signIn(_ account: AgentAccount) {
