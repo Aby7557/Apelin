@@ -282,7 +282,7 @@ actor AccountDesk {
             case .apiProtocol:
                 guard AbyssResponsesAPIProtocol(rawValue: value) != nil else { throw ApelinError(.badRequest, "Choose Chat Completions or Responses.") }
             case .customName:
-                guard value.count <= 80 else { throw ApelinError(.badRequest, "Enter a name up to 80 characters.") }
+                guard value.count <= 80, !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw ApelinError(.badRequest, "Enter a name with no line breaks or control characters, up to 80 characters.") }
             case .callbackURL:
                 throw ApelinError(.badRequest, "\(provider.rawValue) does not ask for \(field.field.rawValue)")
             }
