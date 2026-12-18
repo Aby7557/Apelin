@@ -476,7 +476,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聊天补全"
+            "value" : "Chat Completions"
           }
         },
         "zh-Hant" : {
