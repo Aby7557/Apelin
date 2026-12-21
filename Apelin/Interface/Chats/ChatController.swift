@@ -9,6 +9,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private(set) var chat: ChatSummary?
     var runtime: ChatRuntime!
     @objc dynamic var onDelete: ((UUID) -> Void)?
+    var onSelectHistoryChat: ((ChatSummary) -> Void)?
 
     private let titleView = ChatTitleView()
     private var messageList = ListView<ChatMessage>()
@@ -26,6 +27,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private var shownApproval: ChatMessage?
     @objc private dynamic var checkingOwner: UUID?
     @objc private dynamic var stoppableChat: UUID?
+    @objc private dynamic var awaitingHydration: UUID?
     @objc private dynamic var isSwitchingChat = false
     @objc private dynamic var typesOnAppear = false
     private var unsent: [UUID: (messages: Int, attachmentsLeftOut: Int)] = [:]
@@ -47,6 +49,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     init() {
         super.init(nibName: nil, bundle: nil)
+        titleView.onTap = { [weak self] in self?.presentConversationHistory() }
         navigationItem.titleView = titleView
         navigationItem.largeTitleDisplayMode = .never
         let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
@@ -84,9 +87,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
 
         composer.delegate = self
-        composer.approvalSection.onDecision = { [weak self] request, decision in
+        composer.approvalSection.onDecision = { [weak self] request, decision, alwaysAllowScreen in
             guard let self, let chat else { return }
-            Task { await self.decide(request, decision, in: chat.id) }
+            Task { await self.decide(request, decision, in: chat.id, alwaysAllowScreen: alwaysAllowScreen) }
         }
         composer.modelBar.onEffortChanged = { ComposerModelPreferences.effort = $0 }
         composer.modelBar.onTierChanged = { ComposerModelPreferences.tier = $0 }
@@ -99,6 +102,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(updateModelSelection), name: .composerModelSelectionChanged, object: nil)
         center.addObserver(self, selector: #selector(ensureModelSelection), name: .enabledModelsChanged, object: nil)
+        center.addObserver(self, selector: #selector(ensureModelSelection), name: ModelLimitsStore.didChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(ensureModelSelection), name: ModelGroupsStore.didChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         updateModelSelection()
 
@@ -173,14 +178,27 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 row.show(message)
                 row.onOpen = { [weak self] in self?.presentPageAsFormSheet(ChatCompactionController(summary: message.text)) }
             }
-            ListRow(ChatFailureRow.self).when { $0.failure != nil }.height { ChatFailureRow.height(for: $0, width: $1.width) }.configure { row, message, _ in row.show(message) }
+            ListRow(ChatFailureRow.self).when { $0.failure != nil }.heightDependsOnIndex().height { [weak self] message, context in
+                let canRetry = self?.retryableUserMessage(before: message.id) != nil
+                return ChatFailureRow.height(for: message, width: context.width, showsRetry: canRetry)
+            }.configure { [weak self] row, message, _ in
+                row.show(message)
+                let wasShowing = row.onRetry != nil
+                let canRetry = self?.retryableUserMessage(before: message.id) != nil
+                row.onRetry = canRetry ? { [weak self] in self?.retryFailedTurn(at: message.id) } : nil
+                if wasShowing != canRetry {
+                    self?.messageList.invalidateLayout(forRowWith: message.id)
+                }
+            }
             ListRow(ChatMessageRow.self).height { [weak self] message, context in
                 let (heightLimit, scale) = self?.rowMetrics ?? (0, 0)
                 return ChatMessageRow.height(for: message, width: context.width, maximumAttachmentHeight: heightLimit, displayScale: scale)
             }.configure { [weak self] row, message, _ in
                 let chatID = self?.chat?.id
                 (row.attachmentHeightLimit, row.displayScale) = self?.rowMetrics ?? (0, 0)
-                row.show(message, isStreaming: self?.chat?.isWorking == true)
+                let isStreaming = self?.chat?.isWorking == true
+                    && message.id == self?.messages.last(where: { $0.role == .assistant })?.id
+                row.show(message, isStreaming: isStreaming)
                 row.onAttachmentLayoutChanged = { [weak self] in
                     guard let self, chat?.id == chatID else { return }
                     messageList.reconfigureRow(with: message.id)
@@ -188,6 +206,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 }
                 row.onPreview = { [weak self] in self?.onComposerPreviewAttachment($0) }
                 row.onPreviewImages = { [weak self] in self?.previewAttachments($0, selectedID: $1) }
+                row.onCopy = { [weak self] in self?.copyMessage(message) }
+                row.onEditAndResend = { [weak self] in self?.editAndResend(message) }
             }
         }
         view.insertSubview(messageList, at: 0)
@@ -288,10 +308,30 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         (isSwitchingChat, needsInitialScroll, holdsLatestMessage, readingPlace) = (true, true, false, nil)
         defer { isSwitchingChat = false }
         replaceMessageList()
-        if let previous {
+        if let previous, awaitingHydration != previous.id {
             runtime.saveDraft(composer.draft, for: previous.id)
         }
+        let deferred = runtime.isDeferred(chat.id)
+        awaitingHydration = deferred ? chat.id : nil
         composer.restore(draft: runtime.records[chat.id]?.draft ?? ComposerDraft())
+        if deferred {
+            let loadingID = chat.id
+            Task { [weak self] in
+                let loaded = await self?.runtime.ensureLoaded(loadingID) ?? false
+                guard let self, loaded, self.chat?.id == loadingID else { return }
+                if awaitingHydration == loadingID {
+                    awaitingHydration = nil
+                    if let draft = runtime.records[loadingID]?.draft, !draft.text.isEmpty || !draft.attachments.isEmpty {
+                        composer.restore(draft: draft)
+                    }
+                }
+                needsInitialScroll = true
+                refreshRuntime()
+                messageList.scrollToBottom(animated: false)
+                updateLatestMessageButton()
+                view.setNeedsLayout()
+            }
+        }
         messages = runtime.transcript(chat.id).messages
         turnMessage = TurnFollowing.turnMessage(in: messages)
         followedTurn = runtime.records[chat.id]?.summary.isWorking == true ? turnMessage : nil
@@ -364,6 +404,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let stoppable = summary.isWorking ? chat.id : nil
         guard stoppable != stoppableChat else { return }
         stoppableChat = stoppable
+        for index in messageList.indicesForVisibleRows where messageList.content.indices.contains(index) {
+            messageList.reconfigureRow(with: messageList.content[index].id)
+        }
         composer.modelBar.setOutputCancellation(summary.isWorking ? { [weak self] in
             guard let self else { return }
             Task {
@@ -373,7 +416,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         } : nil)
     }
 
-    private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID) async {
+    private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID, alwaysAllowScreen: Bool = false) async {
         var ownerVerified: Bool?
         if decision == .approve, request.runsAsRoot {
             guard checkingOwner == nil else { return }
@@ -386,7 +429,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
             ownerVerified = true
         }
-        do { try await runtime.approve(request.id, in: chatID, decision: decision, ownerVerified: ownerVerified) }
+        let allowScreen = alwaysAllowScreen && request.isScreenControl && !request.runsAsRoot && AgentPermissions.mode != .confirm
+        do { try await runtime.approve(request.id, in: chatID, decision: decision, ownerVerified: ownerVerified, alwaysAllowScreen: allowScreen) }
         catch { presentNotice(title: "Unable to Send Decision", message: error.readableMessage) }
     }
 
@@ -427,15 +471,70 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
+    @objc private dynamic func presentConversationHistory() {
+        guard presentedViewController == nil else { return }
+        let page = ChatHistorySheetController(runtime: runtime, currentChatID: chat?.id, currentProjectName: chat?.projectName)
+        page.onSelect = { [weak self] selected in
+            self?.onSelectHistoryChat?(selected)
+        }
+        presentPageAsFormSheet(page)
+    }
+
+    private func copyMessage(_ message: ChatMessage) {
+        guard !message.text.isEmpty else { return }
+        UIPasteboard.general.string = message.text
+        SPIndicator.present(title: String(localized: "Copied"), preset: .done, haptic: .success)
+    }
+
+    private func editAndResend(_ message: ChatMessage) {
+        guard let chat else { return }
+        let draft = ComposerDraft(text: message.text, attachments: message.attachments)
+        composer.restore(draft: draft)
+        runtime.saveDraft(draft, for: chat.id)
+        composer.beginEditing()
+    }
+
+    private func retryableUserMessage(before failureID: UUID) -> ChatMessage? {
+        guard let index = messages.firstIndex(where: { $0.id == failureID }) else { return nil }
+        return messages[..<index].last { $0.role == .user && (!$0.text.isEmpty || !$0.attachments.isEmpty) }
+    }
+
+    private func retryFailedTurn(at failureID: UUID) {
+        guard let userMessage = retryableUserMessage(before: failureID) else { return }
+        if chat?.isWorking == true {
+            editAndResend(userMessage)
+            return
+        }
+        onComposerSubmit(draft: ComposerDraft(text: userMessage.text, attachments: userMessage.attachments)) {}
+    }
+
+    private func modelMenuElements(from listed: [AgentAccount]) -> [UIMenuElement]? {
+        let sections = ModelGroupsMenuBuilder.sections(accounts: listed, configuration: ModelGroupsStore.load())
+        guard !sections.isEmpty else { return nil }
+        let selected = ComposerModelSelection.current
+        return sections.map { section in
+            UIMenu(title: section.title, options: .displayInline, children: section.models.map { model in
+                UIAction(title: model, state: section.account.provider == selected?.provider && model == selected?.model ? .on : .off) { _ in
+                    ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: section.account)
+                }
+            })
+        }
+    }
+
     @objc private dynamic func loadModelMenu(completion: @escaping ([UIMenuElement]) -> Void) {
         guard let chat else { completion([]); return }
+        if let cached = AccountCatalogCache.shared.cachedAccounts, let elements = modelMenuElements(from: cached) {
+            completion(elements)
+            AccountCatalogCache.shared.warmUp()
+            return
+        }
         modelLoader?.cancel()
         modelLoader = Task { [weak self] in
             guard let self else { completion([]); return }
             do {
-                let accounts = try await EnabledModels.accounts(from: ApelinService.app.agentAccountList().accounts)
+                let listed = try await AccountCatalogCache.shared.accounts(forceRefresh: false)
                 guard !Task.isCancelled, self.chat?.id == chat.id else { completion([]); return }
-                guard !accounts.isEmpty else {
+                guard let elements = modelMenuElements(from: listed) else {
                     completion([])
                     DispatchQueue.main.async { [weak self] in
                         guard let self, presentedViewController == nil else { return }
@@ -443,14 +542,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                     }
                     return
                 }
-                let selected = ComposerModelSelection.current
-                completion(accounts.map { account in
-                    UIMenu(title: account.account ?? account.provider.displayName, options: .displayInline, children: (account.models ?? []).map { model in
-                        UIAction(title: model, state: account.provider == selected?.provider && model == selected?.model ? .on : .off) { _ in
-                            ComposerModelSelection.current = Self.selection(of: model, in: account)
-                        }
-                    })
-                })
+                completion(elements)
             } catch {
                 completion([])
                 guard !Task.isCancelled, self.chat?.id == chat.id else { return }
@@ -471,31 +563,48 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
-    private static func selection(of model: String, in account: AgentAccount) -> ComposerModelSelection {
-        ComposerModelSelection(
-            provider: account.provider, model: model,
-            supportedEfforts: (account.reasoningEfforts?[model] ?? []).filter { [.low, .high, .max].contains($0) },
-            supportedTiers: account.serviceTiers?[model] ?? [],
-        )
+    private func selectDefaultGroupModel(id: String?) {
+        guard let id, let group = ModelGroupsStore.load().groups.first(where: { $0.id == id && $0.imageInput }),
+              let member = group.members.first,
+              let accounts = AccountCatalogCache.shared.cachedAccounts,
+              let account = EnabledModels.accounts(from: accounts).first(where: { $0.provider == member.provider && ($0.models ?? []).contains(member.model) }) else { return }
+        ComposerModelSelection.current = Self.selection(of: member.model, in: account)
+    }
+
+    private func applyModelSelection(from listed: [AgentAccount]) {
+        let accounts = EnabledModels.accounts(from: listed)
+        if let current = ComposerModelSelection.current {
+            if let account = accounts.first(where: { $0.provider == current.provider && ($0.models ?? []).contains(current.model) }) {
+                let refreshed = ComposerModelSelection.selection(of: current.model, in: account)
+                if refreshed != current {
+                    ComposerModelSelection.current = refreshed
+                }
+                return
+            }
+            guard !listed.contains(where: { $0.provider == current.provider && $0.signedIn && $0.models == nil }) else { return }
+        }
+        let config = ModelGroupsStore.load()
+        let preferred = config.defaults.primary.flatMap { id in config.groups.first { $0.id == id } }
+        if let member = preferred?.members.first,
+           let account = accounts.first(where: { $0.provider == member.provider && ($0.models ?? []).contains(member.model) }) {
+            ComposerModelSelection.current = ComposerModelSelection.selection(of: member.model, in: account)
+            return
+        }
+        guard let account = accounts.first, let model = account.models?.first else { return }
+        ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
     }
 
     @objc dynamic func ensureModelSelection() {
-        selectionCheck?.cancel()
-        selectionCheck = Task {
-            guard let listed = try? await ApelinService.app.agentAccountList().accounts, !Task.isCancelled else { return }
-            let accounts = EnabledModels.accounts(from: listed)
-            if let current = ComposerModelSelection.current {
-                if let account = accounts.first(where: { $0.provider == current.provider && ($0.models ?? []).contains(current.model) }) {
-                    let refreshed = Self.selection(of: current.model, in: account)
-                    if refreshed != current {
-                        ComposerModelSelection.current = refreshed
-                    }
-                    return
-                }
-                guard !listed.contains(where: { $0.provider == current.provider && $0.signedIn && $0.models == nil }) else { return }
+        if let cached = AccountCatalogCache.shared.cachedAccounts {
+            applyModelSelection(from: cached)
+            if AccountCatalogCache.shared.isFresh {
+                return
             }
-            guard let account = accounts.first, let model = account.models?.first else { return }
-            ComposerModelSelection.current = Self.selection(of: model, in: account)
+        }
+        selectionCheck?.cancel()
+        selectionCheck = Task { [weak self] in
+            guard let listed = try? await AccountCatalogCache.shared.accounts(forceRefresh: false), !Task.isCancelled else { return }
+            self?.applyModelSelection(from: listed)
         }
     }
 
@@ -545,6 +654,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
         guard let chat else { completion(); return }
+        if draft.attachments.contains(where: \.isImage) {
+            selectDefaultGroupModel(id: ModelGroupsStore.load().defaults.imageInput)
+        }
         ConversationNotices.shared.requestAuthorizationIfNeeded()
         let sending = runtime.submit(draft, to: chat.id)
         if let row = messages.last, row.id == draft.id, row.isQueued {
@@ -570,6 +682,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     func onComposerUpdateDraft(_ draft: ComposerDraft) {
         guard let chat else { return }
+        if awaitingHydration == chat.id {
+            guard !draft.text.isEmpty || !draft.attachments.isEmpty else { return }
+            awaitingHydration = nil
+        }
         runtime.saveDraft(draft, for: chat.id)
     }
 
@@ -591,6 +707,11 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     func onComposerPreviewAttachment(_ attachment: ComposerAttachment) {
         previewAttachments([attachment], selectedID: attachment.id)
+    }
+
+    func onComposerRecallLastMessage() {
+        guard let lastUser = messages.last(where: { $0.role == .user && (!$0.text.isEmpty || !$0.attachments.isEmpty) }) else { return }
+        editAndResend(lastUser)
     }
 
     // MARK: - UIScrollViewDelegate

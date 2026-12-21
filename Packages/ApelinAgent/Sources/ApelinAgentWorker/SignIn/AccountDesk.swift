@@ -39,8 +39,8 @@ actor AccountDesk {
     // MARK: - Accounts
 
     func list() async -> AgentAccountListResponse {
-        await forgetRetiredSignIns()
-        let stored = await Set(store.providerIds())
+        var stored = await Set(store.providerIds())
+        stored = await forgetRetiredSignIns(stored: stored)
         var accounts: [AgentAccount] = []
         for listed in AgentProvider.signInOrder {
             for provider in Self.listed(listed, stored: stored) {
@@ -48,14 +48,15 @@ actor AccountDesk {
                 var account = AgentAccount(provider: provider, method: provider.signInMethod, alternativeMethods: others.isEmpty ? nil : others, signedIn: stored.contains(provider.storeID))
                 // An undecodable item stays marked signed in so Sign Out can remove it.
                 if account.signedIn, let credentials = try? await store.credentials(for: provider.storeID) {
+                    let summary = ProviderModels.catalogSummary(provider, credentials: credentials)
                     account.account = Self.accountLabel(provider, credentials)
-                    if provider.kind == .openAICompatible, case let .string(name)? = credentials.extras[AgentSignInField.customName.rawValue] {
+                    if provider.kind == .openAICompatible, case let .string(name)? = credentials.extras["customName"] {
                         account.customName = name
                     }
                     account.expiresAt = Self.lapses(credentials)
-                    account.models = ProviderModels.list(provider, credentials: credentials)
-                    account.reasoningEfforts = ProviderModels.reasoningEfforts(provider, credentials: credentials)
-                    account.serviceTiers = ProviderModels.serviceTiers(provider, credentials: credentials)
+                    account.models = summary.models
+                    account.reasoningEfforts = summary.reasoningEfforts
+                    account.serviceTiers = summary.serviceTiers
                     account.usesAPIKey = ProviderModels.usesAPIKey(provider, credentials: credentials) ? true : nil
                 }
                 accounts.append(account)
@@ -64,14 +65,22 @@ actor AccountDesk {
         return AgentAccountListResponse(accounts: accounts)
     }
 
-    func forgetRetiredSignIns() async {
-        guard !retiredSignInsLookedFor else { return }
+    @discardableResult
+    func forgetRetiredSignIns(stored: Set<String>? = nil) async -> Set<String> {
+        var remaining: Set<String>
+        if let stored {
+            remaining = stored
+        } else {
+            guard !retiredSignInsLookedFor else { return [] }
+            remaining = await Set(store.providerIds())
+        }
+        guard !retiredSignInsLookedFor else { return remaining }
         retiredSignInsLookedFor = true
-        let stored = await Set(store.providerIds())
         var allRemoved = true
-        for retired in AgentProvider.retired where stored.contains(retired.storeID) {
+        for retired in AgentProvider.retired where remaining.contains(retired.storeID) {
             do {
                 try await store.remove(retired.storeID)
+                remaining.remove(retired.storeID)
                 NSLog("apelin-agent: removed the saved sign-in of %@, a provider Apelin no longer offers", retired.storeID)
             } catch {
                 allRemoved = false
@@ -81,6 +90,7 @@ actor AccountDesk {
         if !allRemoved {
             retiredSignInsLookedFor = false
         }
+        return remaining
     }
 
     /// Lists every signed-in OpenAI-compatible endpoint in number order plus one free slot to add (#60).
@@ -106,7 +116,10 @@ actor AccountDesk {
         for field in provider.keyFields {
             if field.field == .apiKey {
                 values[field.field.rawValue] = credentials.access
-            } else if case let .string(value)? = credentials.extras[field.field.rawValue] {
+            } else if case let .string(value)? = credentials.extras[field.field.rawValue],
+                      !value.isEmpty,
+                      field.field != .apiFormat || AgentOpenAICompatibleAPI(rawValue: value) != nil
+            {
                 values[field.field.rawValue] = value
             } else if let value = field.defaultValue {
                 values[field.field.rawValue] = value
@@ -121,14 +134,14 @@ actor AccountDesk {
             .filter { !CharacterSet.controlCharacters.contains($0) }
             .reduce(into: "") { $0.unicodeScalars.append($1) }
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard name.count <= 80 else {
-            throw ApelinError(.badRequest, "Enter a name up to 80 characters.")
+        guard name.count <= 80 else { throw ApelinError(.badRequest, "Enter a name up to 80 characters.") }
+        guard var credentials = try await store.credentials(for: provider.storeID) else {
+            throw ApelinError(.notFound, "No saved API configuration was found.")
         }
-        guard var credentials = try await store.credentials(for: provider.storeID) else { throw ApelinError(.notFound, "No saved API configuration was found.") }
         if name.isEmpty {
-            credentials.extras.removeValue(forKey: AgentSignInField.customName.rawValue)
+            credentials.extras.removeValue(forKey: "customName")
         } else {
-            credentials.extras[AgentSignInField.customName.rawValue] = .string(name)
+            credentials.extras["customName"] = .string(name)
         }
         do { try await store.store(credentials, for: provider.storeID) }
         catch { throw ApelinError(.internal, "Unable to save the custom name: \(error.localizedDescription). Try again.") }
@@ -279,10 +292,8 @@ actor AccountDesk {
                 else { throw ApelinError(.badRequest, "Enter a valid HTTP or HTTPS address.") }
             case .defaultModel:
                 guard value.count <= 256, !value.unicodeScalars.contains(where: Self.isSpaceOrControl) else { throw ApelinError(.badRequest, "Enter a valid model ID without spaces or line breaks.") }
-            case .apiProtocol:
-                guard AbyssResponsesAPIProtocol(rawValue: value) != nil else { throw ApelinError(.badRequest, "Choose Chat Completions or Responses.") }
-            case .customName:
-                guard value.count <= 80, !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw ApelinError(.badRequest, "Enter a name with no line breaks or control characters, up to 80 characters.") }
+            case .apiFormat:
+                guard AgentOpenAICompatibleAPI(rawValue: value) != nil else { throw ApelinError(.badRequest, "Choose a supported API format.") }
             case .callbackURL:
                 throw ApelinError(.badRequest, "\(provider.rawValue) does not ask for \(field.field.rawValue)")
             }
@@ -296,9 +307,8 @@ actor AccountDesk {
         case .apiKey: "Enter an API key."
         case .baseURL: "Enter the endpoint address."
         case .defaultModel: "Enter a model ID."
+        case .apiFormat: "Choose an API format."
         case .callbackURL: "Paste the address the browser opened."
-        case .apiProtocol: "Choose Chat Completions or Responses."
-        case .customName: "Enter a custom name."
         }
     }
 
@@ -308,7 +318,7 @@ actor AccountDesk {
 
     static func apiKeyCredentials(_ values: [AgentSignInField: String]) -> OAuthCredentials {
         var credentials = OAuthCredentials(access: values[.apiKey] ?? "", refresh: "", expires: .max)
-        for field in [AgentSignInField.baseURL, .defaultModel, .apiProtocol, .customName] {
+        for field in [AgentSignInField.baseURL, .defaultModel, .apiFormat] {
             if let value = values[field] {
                 credentials.extras[field.rawValue] = .string(value)
             }

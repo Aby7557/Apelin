@@ -18,18 +18,15 @@ public struct AgentCredentialImportResponse: Codable, Sendable, Equatable {
 
 public enum AgentSignInMethod: String, Codable, Sendable { case deviceCode, browser, apiKey }
 
+public enum AgentOpenAICompatibleAPI: String, Codable, Sendable, CaseIterable {
+    case chatCompletions
+    case responses
+}
+
 public enum AgentSignInField: String, Codable, Sendable, CaseIterable {
     case apiKey
     case baseURL = "baseUrl"
-    case defaultModel, callbackURL
-    case apiProtocol
-    case customName
-}
-
-/// 自定义端点显式选择协议；缺失字段的旧配置继续使用 Chat Completions。
-public enum AbyssResponsesAPIProtocol: String, Codable, Sendable, CaseIterable {
-    case chatCompletions = "openai-completions"
-    case responses = "openai-responses"
+    case defaultModel, callbackURL, apiFormat
 }
 
 public struct AgentAccount: Codable, Sendable, Equatable {

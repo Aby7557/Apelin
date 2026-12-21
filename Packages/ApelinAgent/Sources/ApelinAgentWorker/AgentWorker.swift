@@ -81,12 +81,27 @@ public enum AgentWorker {
         case .agentAbort: await serveAcknowledged(AgentAbortRequest.self, request) { try await state.stop($0.sessionID) }
         case .agentCompact: await serveAcknowledged(AgentCompactRequest.self, request) { try await state.session($0.sessionID).compact() }
         case .agentApprove: await serveAcknowledged(AgentApproveRequest.self, request) { try await state.approve($0) }
+        case .agentUpdatePolicy:
+            await serveAcknowledged(AgentUpdatePolicyRequest.self, request) { update in
+                let session = try await state.session(update.sessionID)
+                if let mode = update.approvalMode {
+                    await session.setApprovalMode(mode)
+                }
+                if let asks = update.asksBeforeScreen {
+                    await session.setAsksBeforeScreen(asks)
+                }
+            }
         case .agentClose: await serveAcknowledged(AgentCloseRequest.self, request) { _ = try await state.session($0.sessionID); await state.close(.succeeded, message: "closed") }
         case .agentCredentialImport: await WorkerMain.serve(AgentCredentialImportRequest.self, request) { _ in await CredentialInbox(home: context.assignment.home).importAll(into: keychain) }
         case .agentAccountList: await WorkerMain.serve(AgentAccountListRequest.self, request) { _ in await accounts.list() }
         case .agentSkillList:
-            await WorkerMain.serve(AgentSkillListRequest.self, request) { _ in
-                SkillCatalog.listing(userDirectory: ApelinDataRoot(home: URL(fileURLWithPath: context.assignment.home, isDirectory: true)).skills)
+            await WorkerMain.serve(AgentSkillListRequest.self, request) { req in
+                SkillCatalog.listing(
+                    userDirectory: ApelinDataRoot(home: URL(fileURLWithPath: context.assignment.home, isDirectory: true)).skills,
+                    includeBodies: req.includeBodies ?? true,
+                    includeDisabled: true,
+                    named: req.name,
+                )
             }
         case .agentAPIConfiguration: await WorkerMain.serve(AgentAPIConfigurationRequest.self, request) { try await accounts.apiConfiguration(for: $0.provider) }
         case .agentCustomNameUpdate: await serveAcknowledged(AgentCustomNameUpdateRequest.self, request) { try await accounts.updateCustomName($0.customName, for: $0.provider) }
@@ -399,7 +414,10 @@ actor EventRelay {
         case let .feedback(v): return tagged("feedback", v)
         case let .feedbackEdit(v): return tagged("feedbackEdit", v)
         case let .repositoryCreate(v): return tagged("repositoryCreate", v)
+        case let .repositoryFork(v): return tagged("repositoryFork", v)
         case let .issueCreate(v): return tagged("issueCreate", v)
+        case let .issueComment(v): return tagged("issueComment", v)
+        case let .workflowDispatch(v): return tagged("workflowDispatch", v)
         case let .projectDelete(v): return tagged("projectDelete", v)
         case let .packagePublish(v): return tagged("packagePublish", v)
         case let .packageRelease(v): return tagged("packageRelease", v)

@@ -331,6 +331,35 @@ func agentActionRuleChecks() async throws {
         let strictIssue = await assertApprovalRule("issue-create", env: env, alwaysAsks: false, ask: { await askIssue($0, $1) }, mismatches: [("repo", { await askIssue($0, $1, repo: "owngoal-dev/Apelin") }), ("body", { await askIssue($0, $1, body: "Other") }), ("tool", { await askIssue($0, $1, tool: "apelin_feedback_send") })], authorize: { await AgentIssueCreateRules.authorize(issue, session: $0?.sessionID, registry: env.registry) })
         let crossFB = await AgentFeedbackRules.authorize(FeedbackSendRequest(title: issue.title, body: issue.body), session: strictIssue.sessionID, registry: env.registry)
         check(crossFB != nil, "issue approval never authorizes feedbackSend")
+
+        let fork = GitRepositoryForkRequest(repository: "Lakr233/Irisin", organization: "OwnGoal", name: "Irisin-Fork", defaultBranchOnly: true)
+        func askFork(_ e: AgentSessionTable.Entry, _ id: String, tool: String = "apelin_git_fork_repository", repo: String = "Lakr233/Irisin", org: String? = "OwnGoal", name: String? = "Irisin-Fork", defaultOnly: Bool = true) async {
+            var d: [String: JSONValue] = ["repository": .string(repo), "defaultBranchOnly": .bool(defaultOnly)]
+            if let org {
+                d["organization"] = .string(org)
+            }
+            if let name {
+                d["name"] = .string(name)
+            }
+            await env.askDetail(e, id, tool: tool, key: AgentForkRepositoryRules.detailKey, d)
+        }
+        await assertApprovalRule("repo-fork", env: env, alwaysAsks: false, ask: { await askFork($0, $1) }, mismatches: [("repo", { await askFork($0, $1, repo: "other/repo") }), ("org", { await askFork($0, $1, org: nil) }), ("name", { await askFork($0, $1, name: "Other") }), ("defaultBranchOnly", { await askFork($0, $1, defaultOnly: false) }), ("tool", { await askFork($0, $1, tool: "apelin_git_create_repository") })], authorize: { await AgentForkRepositoryRules.authorize(fork, session: $0?.sessionID, registry: env.registry) })
+
+        let comment = GitIssueCommentRequest(repository: "owngoal-dev/Apelin", issueNumber: 93, body: "Implemented.")
+        func askComment(_ e: AgentSessionTable.Entry, _ id: String, tool: String = "apelin_git_comment_issue", repo: String = "owngoal-dev/Apelin", num: Double = 93, body: String = "Implemented.") async {
+            await env.askDetail(e, id, tool: tool, key: AgentIssueCommentRules.detailKey, ["repository": .string(repo), "issueNumber": .number(num), "body": .string(body)])
+        }
+        await assertApprovalRule("issue-comment", env: env, alwaysAsks: false, ask: { await askComment($0, $1) }, mismatches: [("repo", { await askComment($0, $1, repo: "Lakr233/Irisin") }), ("number", { await askComment($0, $1, num: 94) }), ("body", { await askComment($0, $1, body: "Other") }), ("tool", { await askComment($0, $1, tool: "apelin_git_create_issue") })], authorize: { await AgentIssueCommentRules.authorize(comment, session: $0?.sessionID, registry: env.registry) })
+
+        let dispatch = GitWorkflowRunRequest(repository: "owngoal-dev/Apelin", workflow: "ci.yml", ref: "main", inputs: ["flavor": "roothide"])
+        func askDispatch(_ e: AgentSessionTable.Entry, _ id: String, tool: String = "apelin_git_run_workflow", repo: String = "owngoal-dev/Apelin", wf: String = "ci.yml", ref: String = "main", inputs: [String: String]? = ["flavor": "roothide"]) async {
+            var d: [String: JSONValue] = ["repository": .string(repo), "workflow": .string(wf), "ref": .string(ref)]
+            if let inputs {
+                d["inputs"] = .object(inputs.mapValues(JSONValue.string))
+            }
+            await env.askDetail(e, id, tool: tool, key: AgentWorkflowDispatchRules.detailKey, d)
+        }
+        await assertApprovalRule("workflow-dispatch", env: env, alwaysAsks: false, ask: { await askDispatch($0, $1) }, mismatches: [("repo", { await askDispatch($0, $1, repo: "other/repo") }), ("workflow", { await askDispatch($0, $1, wf: "release.yml") }), ("ref", { await askDispatch($0, $1, ref: "dev") }), ("inputs", { await askDispatch($0, $1, inputs: ["flavor": "rootless"]) }), ("missing inputs", { await askDispatch($0, $1, inputs: nil) }), ("tool", { await askDispatch($0, $1, tool: "apelin_git_fork_repository") })], authorize: { await AgentWorkflowDispatchRules.authorize(dispatch, session: $0?.sessionID, registry: env.registry) })
     }
 
     // MARK: 9-11. Force push, Squash & Reset to remote
@@ -633,6 +662,14 @@ func screenConsentChecks() async {
     let p1 = try? AgentConversationRules.childPrompt(AgentPromptRequest(sessionID: off.sessionID, text: "go", asksBeforeScreen: false), sender: mixed, target: off, descriptorCount: 0)
     let pApp = AgentConversationRules.appPrompt(AgentPromptRequest(sessionID: off.sessionID, text: "go", asksBeforeScreen: false))
     check(!wtPass && appPass && !noSessPass && offTree && offTap && offIcli == .mobile(preset: nil) && !onAgain && offAgain && strictOffOK == .mobile(preset: nil) && frUnasked == nil && !frUnverified && frMob == nil && frRoot == .root && afterClose == nil && c1?.asksBeforeScreen == true && c2?.asksBeforeScreen == false && p1 != nil && p1?.asksBeforeScreen == nil && pApp.asksBeforeScreen == false, "screen consent toggles, app bypass, root icli, close cleanup and conversation inheritance")
+
+    // Issue #121: agentUpdatePolicy is app-only and descendant lookup reaches nested child chats
+    check(CallerPolicy.allows(.app, .agentUpdatePolicy) && !CallerPolicy.allows(.worker(.agent, instance: "s"), .agentUpdatePolicy), "agentUpdatePolicy is restricted to app caller")
+    let rootSess = await env.session("pol-root", mode: .relaxed, asks: true)
+    let childSess = await env.session("pol-child", mode: .relaxed, asks: true, parent: rootSess.sessionID, depth: 1)
+    let grandSess = await env.session("pol-grand", mode: .relaxed, asks: true, parent: childSess.sessionID, depth: 2)
+    let descendants = await Set(env.table.descendantSessionIDs(of: rootSess.sessionID))
+    check(descendants == [childSess.sessionID, grandSess.sessionID], "descendantSessionIDs collects nested child chats")
 }
 
 private extension Optional {

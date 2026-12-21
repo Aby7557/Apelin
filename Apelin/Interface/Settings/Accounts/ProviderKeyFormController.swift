@@ -9,28 +9,33 @@ final class ProviderKeyFormController: FormTableController {
         didSet {
             if isViewLoaded {
                 updateSubmit()
+                if oldValue != isSubmitting {
+                    updateRows()
+                }
             }
         }
     }
 
     private let keys: [SignInProgress.KeyField]
+    private let apiFormatField: SignInProgress.KeyField?
     private let alternatives: [AgentSignInMethod]
     private let initialValues: [String: String]
     private var fields: [AgentSignInField: UITextField] = [:]
-    private var formSections: [FormSection] = []
-    private let abyssResponsesHasProtocol: Bool
-    private var abyssResponsesProtocol = AbyssResponsesAPIProtocol.chatCompletions
+    private var fieldCells: [AgentSignInField: UITableViewCell] = [:]
+    private var selectedAPIFormat: AgentOpenAICompatibleAPI
+
     @objc dynamic lazy var submitItem = UIBarButtonItem.text(String(localized: "Fetch Models")) { [weak self] in self?.submit() }.then {
         $0.tintColor = .tintColor
         $0.accessibilityLabel = String(localized: "Fetch Models")
     }
 
     init(keys: [SignInProgress.KeyField], alternatives: [AgentSignInMethod], initialValues: [String: String] = [:]) {
-        self.keys = keys.filter { $0.field != .defaultModel && $0.field != .apiProtocol && $0.field != .customName }
-        self.abyssResponsesHasProtocol = keys.contains { $0.field == .apiProtocol }
-        self.abyssResponsesProtocol = AbyssResponsesAPIProtocol(rawValue: initialValues[AgentSignInField.apiProtocol.rawValue] ?? "") ?? .chatCompletions
+        self.keys = keys.filter { $0.field != .defaultModel && $0.field != .apiFormat }
+        apiFormatField = keys.first { $0.field == .apiFormat }
         self.alternatives = alternatives
         self.initialValues = initialValues
+        let rawFormat = initialValues[AgentSignInField.apiFormat.rawValue] ?? apiFormatField?.defaultValue
+        selectedAPIFormat = rawFormat.flatMap(AgentOpenAICompatibleAPI.init(rawValue:)) ?? .chatCompletions
         super.init()
     }
 
@@ -39,41 +44,19 @@ final class ProviderKeyFormController: FormTableController {
         tableView.keyboardDismissMode = .interactive
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 52
-        var sections: [FormSection] = keys.enumerated().map { index, key in
-            let keyboard: UIKeyboardType = if key.field == .baseURL {
-                .URL
-            } else if key.field == .customName {
-                .default
-            } else {
-                .asciiCapable
-            }
+        for (index, key) in keys.enumerated() {
             let field = UITextField.formField(
-                placeholder: key.placeholder ?? (key.field == .customName ? String(localized: "Custom Name (Optional)") : (key.required ? key.field.title : String(localized: "\(key.field.title) (Optional)"))),
+                placeholder: key.placeholder ?? (key.required ? key.field.title : String(localized: "\(key.field.title) (Optional)")),
                 accessibilityLabel: key.field.title, text: initialValues[key.field.rawValue] ?? key.defaultValue,
-                secure: key.secure, keyboard: keyboard,
+                secure: key.secure, keyboard: key.field == .baseURL ? .URL : .asciiCapable,
                 contentType: key.field == .baseURL ? .URL : nil, returnKey: index == keys.count - 1 ? .go : .next,
                 onChange: { [weak self] in self?.updateSubmit() }, onReturn: { [weak self] in self?.advance(from: index) },
             )
             fields[key.field] = field
-            return FormSection("field.\(key.field.rawValue)", header: key.field.title, rows: [
-                .view("field.\(key.field.rawValue)", cell: .formField(field)) { [weak field] in field?.becomeFirstResponder() },
-            ])
+            fieldCells[key.field] = .formField(field)
         }
-        if abyssResponsesHasProtocol {
-            sections.append(FormSection("apiProtocol", rows: [protocolRow]))
-        }
-        if !alternatives.isEmpty {
-            sections.append(FormSection("methods", rows: alternatives.map { method in
-                .action("method.\(method.rawValue)", title: method.switchTitle) { [weak self] in
-                    if let self, !isSubmitting {
-                        onSwitchMethod?(method)
-                    }
-                }
-            }))
-        }
-        formSections = sections
-        apply(formSections, animatingDifferences: false)
         updateSubmit()
+        updateRows(animatingDifferences: false)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -83,56 +66,49 @@ final class ProviderKeyFormController: FormTableController {
         }
     }
 
-    private var abyssResponsesProtocolTitle: String {
-        abyssResponsesProtocol == .responses ? String(localized: "Responses") + " API" : String(localized: "Chat Completions")
-    }
-
-    private var protocolRow: FormRow {
-        .value(
-            "protocol.toggle", title: String(localized: "API Protocol"),
-            accessoryView: { [weak self] in
-                guard let self else { return UIView() }
-                let button = UIButton(type: .system)
-                button.setTitle(abyssResponsesProtocolTitle, for: .normal)
-                button.setImage(UIImage(systemName: "chevron.up.chevron.down"), for: .normal)
-                button.semanticContentAttribute = .forceRightToLeft
-                button.imageEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: -4)
-                button.showsMenuAsPrimaryAction = true
-                button.menu = protocolMenu
-                button.isEnabled = !isSubmitting
-                button.sizeToFit()
-                return button
-            },
-        )
-    }
-
-    private var protocolMenu: UIMenu {
-        UIMenu(children: [
-            UIAction(title: String(localized: "Chat Completions"), state: abyssResponsesProtocol == .chatCompletions ? .on : .off) { [weak self] _ in
-                self?.selectAPIProtocol(.chatCompletions)
-            },
-            UIAction(title: String(localized: "Responses") + " API", state: abyssResponsesProtocol == .responses ? .on : .off) { [weak self] _ in
-                self?.selectAPIProtocol(.responses)
-            },
-        ])
-    }
-
-    private func selectAPIProtocol(_ value: AbyssResponsesAPIProtocol) {
-        guard !isSubmitting, value != abyssResponsesProtocol else { return }
-        abyssResponsesProtocol = value
-        guard let section = formSections.firstIndex(where: { $0.id == "apiProtocol" }) else { return }
-        formSections[section].rows = [protocolRow]
-        apply(formSections, changedIDs: ["protocol.toggle"])
+    private func updateRows(animatingDifferences: Bool? = nil) {
+        var sections: [FormSection] = keys.compactMap { key in
+            guard let field = fields[key.field], let cell = fieldCells[key.field] else { return nil }
+            return FormSection("field.\(key.field.rawValue)", header: key.field.title, rows: [
+                .view("field.\(key.field.rawValue)", cell: cell) { [weak field] in field?.becomeFirstResponder() },
+            ])
+        }
+        if let apiFormatField {
+            sections.append(FormSection("field.\(apiFormatField.field.rawValue)", header: apiFormatField.field.title, rows: AgentOpenAICompatibleAPI.allCases.map { format in
+                let isSelected = format == selectedAPIFormat
+                var row = FormRow.checkmark("apiFormat.\(format.rawValue)", title: format.title, selected: isSelected) { [weak self] in
+                    guard let self, !isSubmitting, selectedAPIFormat != format else { return }
+                    selectedAPIFormat = format
+                    updateRows()
+                }
+                if isSubmitting {
+                    row.isEnabled = false
+                    row.isSelectable = false
+                    row.a11y = FormAccessibility(traits: isSelected ? [.button, .selected, .notEnabled] : [.button, .notEnabled])
+                }
+                return row
+            }))
+        }
+        if !alternatives.isEmpty {
+            sections.append(FormSection("methods", rows: alternatives.map { method in
+                .action("method.\(method.rawValue)", title: method.switchTitle, enabled: !isSubmitting) { [weak self] in
+                    if let self, !isSubmitting {
+                        onSwitchMethod?(method)
+                    }
+                }
+            }))
+        }
+        apply(sections, animatingDifferences: animatingDifferences)
     }
 
     private var values: [AgentSignInField: String] {
         // Preserve saved defaultModel while editing key/endpoint fields.
         var result: [AgentSignInField: String] = [:]
-        if abyssResponsesHasProtocol {
-            result[.apiProtocol] = abyssResponsesProtocol.rawValue
-        }
         if let defaultModel = initialValues[AgentSignInField.defaultModel.rawValue] {
             result[.defaultModel] = defaultModel
+        }
+        if apiFormatField != nil {
+            result[.apiFormat] = selectedAPIFormat.rawValue
         }
         return result.merging(fields.mapValues { $0.text ?? "" }) { _, edited in edited }
     }
@@ -144,10 +120,6 @@ final class ProviderKeyFormController: FormTableController {
     @objc private dynamic func updateSubmit() {
         submitItem.isEnabled = isReady && !isSubmitting
         fields.values.forEach { $0.isEnabled = !isSubmitting }
-        if abyssResponsesHasProtocol, let section = formSections.firstIndex(where: { $0.id == "apiProtocol" }) {
-            formSections[section].rows = [protocolRow]
-            apply(formSections, changedIDs: ["protocol.toggle"])
-        }
     }
 
     @objc private dynamic func advance(from index: Int) {
