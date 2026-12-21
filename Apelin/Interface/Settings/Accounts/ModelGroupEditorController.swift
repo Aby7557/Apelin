@@ -81,8 +81,8 @@ final class ModelGroupEditorController: FormTableController {
             guard let self else { return }
             let name = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { return }
-            group.name = String(name.prefix(60))
-            title = group.name
+            self.group.name = String(name.prefix(60))
+            self.title = self.group.name
         })
         present(alert, animated: true)
     }
