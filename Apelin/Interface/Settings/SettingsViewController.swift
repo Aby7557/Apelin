@@ -32,7 +32,6 @@ final class SettingsViewController: FormTableController {
         apply([
             FormSection("agent", header: String(localized: "Agent"), rows: [
                 link("modelProviders", String(localized: "Model Providers")) { ModelProvidersController() },
-                link("modelGroups", "模型分组") { ModelGroupsController() },
                 link("permissionMode", String(localized: "Permission Mode"), detail: AgentPermissions.title(for: AgentPermissions.mode)) { PermissionModeController() },
                 link("devicePasscode", String(localized: "Device Passcode")) { DevicePasscodeController() },
                 link("instructions", String(localized: "Custom Instructions")) { InstructionsEditorController(scope: .allChats) },

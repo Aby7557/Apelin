@@ -19,7 +19,6 @@ enum EnabledModels {
 
     static func remove(for provider: AgentProvider) {
         forget(provider.rawValue)
-        forgetGroups(for: provider)
         NotificationCenter.default.post(name: .enabledModelsChanged, object: nil)
     }
 
@@ -30,15 +29,6 @@ enum EnabledModels {
         ModelLimitsStore.remove(forName: name, in: defaults)
     }
 
-    private static func forgetGroups(for provider: AgentProvider) {
-        var configuration = ModelGroupsStore.load()
-        configuration.groups = configuration.groups.map { group in
-            var group = group
-            group.members.removeAll { $0.provider == provider }
-            return group
-        }
-        ModelGroupsStore.save(configuration)
-    }
     static func customIDs(for provider: AgentProvider) -> [String] {
         UserDefaults.standard.stringArray(forKey: "customModels.\(provider.rawValue)") ?? []
     }
@@ -48,18 +38,8 @@ enum EnabledModels {
     }
 
     static func forgetRetiredProviders(in defaults: UserDefaults = .standard) {
-        let retired = Set(AgentProvider.retired.map(\.name))
-        for name in retired {
+        for name in Set(AgentProvider.retired.map(\.name)) {
             forget(name, in: defaults)
-        }
-        if defaults === UserDefaults.standard {
-            var configuration = ModelGroupsStore.load()
-            configuration.groups = configuration.groups.map { group in
-                var group = group
-                group.members.removeAll { retired.contains($0.provider.rawValue) }
-                return group
-            }
-            ModelGroupsStore.save(configuration)
         }
         ComposerModelSelection.forgetRetiredProvider(in: defaults)
     }

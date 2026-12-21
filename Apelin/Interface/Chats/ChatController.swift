@@ -103,7 +103,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         center.addObserver(self, selector: #selector(updateModelSelection), name: .composerModelSelectionChanged, object: nil)
         center.addObserver(self, selector: #selector(ensureModelSelection), name: .enabledModelsChanged, object: nil)
         center.addObserver(self, selector: #selector(ensureModelSelection), name: ModelLimitsStore.didChangeNotification, object: nil)
-        center.addObserver(self, selector: #selector(ensureModelSelection), name: ModelGroupsStore.didChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         updateModelSelection()
 
@@ -509,13 +508,13 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func modelMenuElements(from listed: [AgentAccount]) -> [UIMenuElement]? {
-        let sections = ModelGroupsMenuBuilder.sections(accounts: listed, configuration: ModelGroupsStore.load())
-        guard !sections.isEmpty else { return nil }
+        let accounts = EnabledModels.accounts(from: listed)
+        guard !accounts.isEmpty else { return nil }
         let selected = ComposerModelSelection.current
-        return sections.map { section in
-            UIMenu(title: section.title, options: .displayInline, children: section.models.map { model in
-                UIAction(title: model, state: section.account.provider == selected?.provider && model == selected?.model ? .on : .off) { _ in
-                    ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: section.account)
+        return accounts.map { account in
+            UIMenu(title: account.account ?? account.provider.displayName, options: .displayInline, children: (account.models ?? []).map { model in
+                UIAction(title: model, state: account.provider == selected?.provider && model == selected?.model ? .on : .off) { _ in
+                    ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
                 }
             })
         }
@@ -563,14 +562,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
-    private func selectDefaultGroupModel(id: String?) {
-        guard let id, let group = ModelGroupsStore.load().groups.first(where: { $0.id == id && $0.imageInput }),
-              let member = group.members.first,
-              let accounts = AccountCatalogCache.shared.cachedAccounts,
-              let account = EnabledModels.accounts(from: accounts).first(where: { $0.provider == member.provider && ($0.models ?? []).contains(member.model) }) else { return }
-        ComposerModelSelection.current = ComposerModelSelection.selection(of: member.model, in: account)
-    }
-
     private func applyModelSelection(from listed: [AgentAccount]) {
         let accounts = EnabledModels.accounts(from: listed)
         if let current = ComposerModelSelection.current {
@@ -582,13 +573,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 return
             }
             guard !listed.contains(where: { $0.provider == current.provider && $0.signedIn && $0.models == nil }) else { return }
-        }
-        let config = ModelGroupsStore.load()
-        let preferred = config.defaults.primary.flatMap { id in config.groups.first { $0.id == id } }
-        if let member = preferred?.members.first,
-           let account = accounts.first(where: { $0.provider == member.provider && ($0.models ?? []).contains(member.model) }) {
-            ComposerModelSelection.current = ComposerModelSelection.selection(of: member.model, in: account)
-            return
         }
         guard let account = accounts.first, let model = account.models?.first else { return }
         ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
@@ -654,9 +638,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
         guard let chat else { completion(); return }
-        if draft.attachments.contains(where: \.isImage) {
-            selectDefaultGroupModel(id: ModelGroupsStore.load().defaults.imageInput)
-        }
         ConversationNotices.shared.requestAuthorizationIfNeeded()
         let sending = runtime.submit(draft, to: chat.id)
         if let row = messages.last, row.id == draft.id, row.isQueued {

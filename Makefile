@@ -275,7 +275,6 @@ check:
 harness:
 	@python3 -I -B "$(ROOT_DIR)/Tests/ToolchainAudit/test_inventory.py"
 	@python3 -I -B "$(ROOT_DIR)/Tests/Scripts/test_lints.py"
-	@python3 -I -B "$(ROOT_DIR)/Tests/Scripts/test_composer_attachment_import.py"
 	@"$(HOST_TESTS)" executable-watch
 	@swift test --package-path "$(APELINKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" && echo "ok: ApelinKit tests"
 	@$(foreach package,$(HARNESS_PACKAGES),swift test --package-path "$(ROOT_DIR)/Packages/$(package)" --scratch-path "$(call package_scratch,$(package))" && echo "ok: $(package) tests" && ) true
