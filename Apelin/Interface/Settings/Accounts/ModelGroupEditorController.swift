@@ -71,7 +71,7 @@ final class ModelGroupEditorController: FormTableController {
 
     private func rename() {
         let alert = UIAlertController(title: "重命名分组", message: nil, preferredStyle: .alert)
-        alert.addTextField {
+        alert.addTextField { [group] in
             $0.placeholder = "分组名称"
             $0.text = group.name
             $0.clearButtonMode = .whileEditing
