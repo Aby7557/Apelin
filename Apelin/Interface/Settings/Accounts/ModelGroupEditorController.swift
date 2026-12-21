@@ -70,13 +70,21 @@ final class ModelGroupEditorController: FormTableController {
     }
 
     private func rename() {
-        presentTextInput(title: "重命名分组", message: "", placeholder: "分组名称", text: group.name, doneTitle: "保存") { [weak self] value in
+        let alert = UIAlertController(title: "重命名分组", message: nil, preferredStyle: .alert)
+        alert.addTextField {
+            $0.placeholder = "分组名称"
+            $0.text = group.name
+            $0.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak self, weak alert] _ in
             guard let self else { return }
-            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { return }
             group.name = String(name.prefix(60))
             title = group.name
-        }
+        })
+        present(alert, animated: true)
     }
 
     private func save() {

@@ -125,20 +125,26 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
     }
 
     private func editCustomName(_ account: AgentAccount) {
-        presentTextInput(
-            title: "Custom Name", message: "Custom Name", placeholder: "Custom Name", text: account.customName ?? "", doneTitle: "Save",
-        ) { [weak self] value in
+        let alert = UIAlertController(title: "自定义名称", message: "", preferredStyle: .alert)
+        alert.addTextField {
+            $0.placeholder = "自定义名称"
+            $0.text = account.customName ?? ""
+            $0.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak self, weak alert] _ in
             guard let self else { return }
-            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             Task { [weak self] in
                 do {
                     try await ApelinService.app.agentCustomNameUpdate(provider: account.provider, customName: name)
                     self?.reloadAccounts()
                 } catch {
-                    self?.presentNotice(title: "Check the Details", message: error.readableMessage)
+                    self?.presentNotice(title: "保存失败", message: error.readableMessage)
                 }
             }
-        }
+        })
+        present(alert, animated: true)
     }
 
     private func signIn(_ account: AgentAccount) {

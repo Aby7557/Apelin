@@ -568,7 +568,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
               let member = group.members.first,
               let accounts = AccountCatalogCache.shared.cachedAccounts,
               let account = EnabledModels.accounts(from: accounts).first(where: { $0.provider == member.provider && ($0.models ?? []).contains(member.model) }) else { return }
-        ComposerModelSelection.current = Self.selection(of: member.model, in: account)
+        ComposerModelSelection.current = ComposerModelSelection.selection(of: member.model, in: account)
     }
 
     private func applyModelSelection(from listed: [AgentAccount]) {
