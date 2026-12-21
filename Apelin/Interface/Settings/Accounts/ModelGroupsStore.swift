@@ -35,8 +35,14 @@ enum ModelGroupsStore {
     static var didChangeNotification: Notification.Name { changed }
 
     static func load(from defaults: UserDefaults = .standard) -> ModelGroupsConfiguration {
-        guard let data = defaults.data(forKey: key), let value = try? JSONDecoder().decode(ModelGroupsConfiguration.self, from: data) else { return ModelGroupsConfiguration() }
-        return normalized(value)
+        guard let data = defaults.data(forKey: key) else { return ModelGroupsConfiguration() }
+        do {
+            return normalized(try JSONDecoder().decode(ModelGroupsConfiguration.self, from: data))
+        } catch {
+            // persisted-read: preserve undecodable settings before allowing any later save to replace them
+            defaults.set(data, forKey: "\(key).unreadable")
+            return ModelGroupsConfiguration()
+        }
     }
 
     static func save(_ value: ModelGroupsConfiguration, to defaults: UserDefaults = .standard) {

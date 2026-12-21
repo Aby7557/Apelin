@@ -23,7 +23,7 @@ final class ModelGroupsController: FormTableController {
         let groupRows = configuration.groups.map { group in
             FormRow.value(
                 "group.\(group.id)", title: group.name,
-                detail: "\(group.members.count) 个模型" + (configuration.defaults.primary == group.id ? " · 主模型" : ""),
+                detail: "\(group.members.count) 个模型" + (configuration.defaults.primary == group.id ? "，主模型" : ""),
                 style: .subtitle, accessory: .disclosureIndicator,
                 menu: { [weak self] in
                     UIMenu(children: [

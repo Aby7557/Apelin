@@ -28,13 +28,13 @@ enum ModelGroupsMenuBuilder {
                     return true
                 }
                 guard !models.isEmpty else { continue }
-                result.append(ModelMenuSection(id: "group.\(group.id).\(account.provider.rawValue)", title: "\(group.name) · \(account.customName ?? account.account ?? account.provider.displayName)", account: account, models: models))
+                result.append(ModelMenuSection(id: "group.\(group.id).\(account.provider.rawValue)", title: "\(group.name) — \(account.customName ?? account.account ?? account.provider.displayName)", account: account, models: models))
             }
         }
         let ungrouped = available.compactMap { account -> ModelMenuSection? in
             let models = (account.models ?? []).filter { !assigned.contains(ModelGroupMember(provider: account.provider, model: $0)) }
             guard !models.isEmpty else { return nil }
-            return ModelMenuSection(id: "ungrouped.\(account.provider.rawValue)", title: "未分组 · \(account.customName ?? account.account ?? account.provider.displayName)", account: account, models: models)
+            return ModelMenuSection(id: "ungrouped.\(account.provider.rawValue)", title: "未分组 — \(account.customName ?? account.account ?? account.provider.displayName)", account: account, models: models)
         }
         return result + ungrouped
     }
