@@ -1,6 +1,5 @@
 import ApelinCore
 import ApelinProtocol
-import ImageIO
 import PDFKit
 import PhotosUI
 import ScrubberKit
@@ -12,15 +11,11 @@ enum ComposerImportAction {
     case text(String), image(UIImage), drop([NSItemProvider])
 }
 
-private struct SendableImage: @unchecked Sendable {
-    let image: UIImage
-}
-
 final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate,
     PHPickerViewControllerDelegate, UIDocumentPickerDelegate
 {
-    @objc private dynamic weak var presenter: UIViewController?
-    private let receive: (ComposerAttachment) -> Void
+    @objc dynamic weak var presenter: UIViewController?
+    let receive: (ComposerAttachment) -> Void
 
     init(presenter: UIViewController, receive: @escaping (ComposerAttachment) -> Void) {
         self.presenter = presenter
@@ -55,14 +50,15 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     @objc dynamic func photos() {
         var configuration = PHPickerConfiguration()
         configuration.selectionLimit = 4
-        configuration.filter = .images
+        configuration.filter = .any(of: [.images, .videos])
+        configuration.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = self
         presenter?.present(picker, animated: true)
     }
 
     @objc dynamic func files() {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .image, .text, .pdf, .audio])
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .image, .movie, .text, .pdf, .audio])
         picker.allowsMultipleSelection = true
         picker.delegate = self
         presenter?.present(picker, animated: true)
@@ -81,21 +77,20 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        for result in results {
-            result.itemProvider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [self] url, error in
-                let imported = Result { () throws -> ComposerAttachment in
-                    guard let url else { throw error ?? ApelinError(.badRequest, String(localized: "The selected image could not be read.")) }
-                    return try Self.readAttachment(at: url, name: result.itemProvider.suggestedName ?? String(localized: "Image"))
-                }
-                Task { @MainActor in deliver(imported) }
+        let providers = results.map(\.itemProvider)
+        importVideos(providers.filter(Self.isVideo).map(VideoSource.provider))
+        for provider in providers where !Self.isVideo(provider) {
+            provider.loadObject(ofClass: UIImage.self) { [self] reading, _ in
+                guard let image = reading as? UIImage else { return }
+                Task { @MainActor in importImage(image) }
             }
         }
     }
 
     @objc dynamic func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        importVideos(urls.filter(Self.isVideo).map(VideoSource.file))
         Task { @MainActor [self] in
-            for url in urls {
-                // 文件入口也重新编码，避免 HEIC/GIF/WebP 原始字节被后续发送层标为 JPEG。
+            for url in urls where !Self.isVideo(url) {
                 await deliver(Task.detached(priority: .userInitiated) {
                     Result { try Self.readAttachment(at: url, name: url.lastPathComponent, securityScoped: true) }
                 }.value)
@@ -104,20 +99,26 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     }
 
     @objc dynamic func drop(_ providers: [NSItemProvider]) {
-        for provider in providers {
+        importVideos(providers.filter(Self.isVideo).map(VideoSource.provider))
+        for provider in providers where !Self.isVideo(provider) {
             provider.loadFileRepresentation(forTypeIdentifier: UTType.item.identifier) { [self] url, error in
                 let result = Result { () throws -> ComposerAttachment in
                     guard let url else { throw error ?? ApelinError(.badRequest, String(localized: "The dropped item could not be read.")) }
                     return try Self.readAttachment(at: url, name: url.lastPathComponent)
                 }
-                Task { @MainActor in deliver(result) }
+                Task { @MainActor in deliver(result, reencodeImages: true) }
             }
         }
     }
 
-    private func deliver(_ result: Result<ComposerAttachment, any Error>) {
+    private func deliver(_ result: Result<ComposerAttachment, any Error>, reencodeImages: Bool = false) {
         do {
-            receive(try result.get())
+            let attachment = try result.get()
+            if reencodeImages, attachment.isImage, let image = UIImage(data: attachment.data) {
+                importImage(image)
+            } else {
+                receive(attachment)
+            }
         } catch {
             presenter?.presentNotice(title: "Unable to Import File", message: error.readableMessage)
         }
@@ -138,84 +139,21 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
         guard values.isRegularFile == true, let size = values.fileSize, size <= ComposerBehavior.maxAttachmentBytes else {
             throw ApelinError(.badRequest, String(localized: "Choose a regular file smaller than 32 MB."))
         }
-        if let jpeg = try normalizedJPEG(at: source) {
-            return ComposerAttachment(name: jpegName(for: name), data: jpeg, text: nil, isImage: true)
-        }
-        let data = try Data(contentsOf: source, options: .mappedIfSafe)
+        let data = try Data(contentsOf: source)
         guard data.count <= ComposerBehavior.maxAttachmentBytes else {
             throw ApelinError(.badRequest, String(localized: "Choose a file smaller than 32 MB."))
         }
+        let image = UIImage(data: data) != nil
         let text = source.pathExtension.lowercased() == "pdf" ? PDFDocument(data: data)?.string : String(data: data, encoding: .utf8)
-        return ComposerAttachment(name: name, data: data, text: text, isImage: false)
-    }
-
-    private nonisolated static let maximumImageEdge = 4096
-
-    /// Returns nil for non-images; valid image sources are always emitted as actual JPEG bytes.
-    private nonisolated static func normalizedJPEG(at url: URL) throws -> Data? {
-        let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, options),
-              CGImageSourceGetCount(source) > 0,
-              let sourceType = CGImageSourceGetType(source),
-              UTType(sourceType as String)?.conforms(to: .image) == true else { return nil }
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, width <= 100_000_000 / height else {
-            throw ApelinError(.badRequest, String(localized: "The image dimensions are invalid or too large."))
-        }
-        let thumbnailOptions: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCache: false,
-            kCGImageSourceThumbnailMaxPixelSize: maximumImageEdge,
-        ]
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary),
-              thumbnail.width <= maximumImageEdge, thumbnail.height <= maximumImageEdge else {
-            throw ApelinError(.badRequest, String(localized: "The image could not be decoded."))
-        }
-        let output = NSMutableData()
-        guard let jpegDestination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
-            throw ApelinError(.unavailable, String(localized: "JPEG image encoding is unavailable."))
-        }
-        CGImageDestinationAddImage(jpegDestination, thumbnail, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-        guard CGImageDestinationFinalize(jpegDestination), output.length <= ComposerBehavior.maxAttachmentBytes else {
-            throw ApelinError(.badRequest, String(localized: "Choose an image smaller than 32 MB."))
-        }
-        return output as Data
-    }
-
-    private nonisolated static func jpegName(for name: String) -> String {
-        let stem = (name as NSString).deletingPathExtension
-        return (stem.isEmpty ? String(localized: "Image") : stem) + ".jpeg"
+        return ComposerAttachment(name: name, data: data, text: image ? nil : text, isImage: image)
     }
 
     @objc dynamic func importImage(_ image: UIImage) {
-        let box = SendableImage(image: image)
-        Task { @MainActor [weak self, box] in
-            do {
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try Self.normalizedJPEG(from: box.image)
-                }.value
-                guard let self else { return }
-                receive(ComposerAttachment(name: String(localized: "Image") + ".jpeg", data: data, text: nil, isImage: true))
-            } catch {
-                presenter?.presentNotice(title: "Unable to Import Image", message: error.readableMessage)
-            }
+        guard let data = image.jpegData(compressionQuality: 0.85), data.count <= ComposerBehavior.maxAttachmentBytes else {
+            presenter?.presentNotice(title: "Unable to Import Image", message: String(localized: "Choose an image smaller than 32 MB."))
+            return
         }
-    }
-
-    private nonisolated static func normalizedJPEG(from image: UIImage) throws -> Data {
-        let scale = min(1, CGFloat(maximumImageEdge) / max(image.size.width, image.size.height))
-        let size = CGSize(width: max(1, floor(image.size.width * scale)), height: max(1, floor(image.size.height * scale)))
-        UIGraphicsBeginImageContextWithOptions(size, false, 1)
-        defer { UIGraphicsEndImageContext() }
-        image.draw(in: CGRect(origin: .zero, size: size))
-        guard let thumbnail = UIGraphicsGetImageFromCurrentImageContext(),
-              let data = thumbnail.jpegData(compressionQuality: 0.85), data.count <= ComposerBehavior.maxAttachmentBytes else {
-            throw ApelinError(.badRequest, String(localized: "Choose an image smaller than 32 MB."))
-        }
-        return data
+        receive(ComposerAttachment(name: String(localized: "Image") + ".jpeg", data: data, text: nil, isImage: true))
     }
 
     @objc dynamic func importText(_ text: String, name: String = String(localized: "Pasted Text")) {
@@ -226,6 +164,8 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     @objc dynamic func paste() {
         if let image = UIPasteboard.general.image {
             importImage(image)
+        } else if case let videos = UIPasteboard.general.itemProviders.filter(Self.isVideo), !videos.isEmpty {
+            drop(videos)
         } else if let text = UIPasteboard.general.string {
             importText(text)
         }

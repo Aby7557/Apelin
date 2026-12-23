@@ -389,11 +389,7 @@ actor AgentSession {
     }
 
     /// Starts a run or queues a steering message if a run is already active; records the event before slower work.
-    func prompt(_ text: String, messageID: UUID? = nil, files: [(name: String, mimeType: String, data: Data)] = [], from sender: ConversationSender? = nil) async throws {
-        // 在记录已送达之前拒绝非视觉模型，避免 kwwk 把图片静默替换成文字占位符。
-        guard !files.contains(where: { $0.mimeType.hasPrefix("image/") }) || agent.state.model.input.contains(.image) else {
-            throw ApelinError(.badRequest, "The selected model does not support image input. Choose a vision-capable model and send the image again.")
-        }
+    func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil) async throws {
         // Claim before the first suspension so concurrent retries with the same ID are deduplicated.
         if let messageID, !submitted.insert(messageID).inserted {
             return
@@ -401,7 +397,7 @@ actor AgentSession {
         let queues = messageID != nil && runTask != nil && !runEnding
         let attachments: [AgentAttachment]
         do {
-            attachments = try files.map { try saveAttachment(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
+            attachments = try files.map { try saveAttachment(name: $0.name, mimeType: $0.mimeType, data: $0.data, video: $0.video) }
             if let messageID {
                 try await log.append(queues ? .userMessageQueued(id: messageID, text: text, attachments: attachments) : .userMessage(id: messageID, text: text, attachments: attachments))
             } else {
@@ -413,9 +409,10 @@ actor AgentSession {
             }
             throw error
         }
-        let images = files.filter { $0.mimeType.hasPrefix("image/") }.map { ImageContent(data: $0.data.base64EncodedString(), mimeType: $0.mimeType) }
+        let shown = PromptImages(files, limit: PromptImages.limit(for: agent.state.model))
+        let images = shown.images
         let paths = attachments.map { "\($0.name): \($0.path)" }.joined(separator: "\n")
-        let typed = paths.isEmpty ? text : text + "\n\nAttached files in the workspace:\n" + paths
+        let typed = paths.isEmpty ? text : text + "\n\nAttached files in the workspace:\n" + paths + (shown.note.map { "\n\n" + $0 } ?? "")
         if !queues {
             while let compaction {
                 await compaction.value
@@ -723,11 +720,11 @@ actor AgentSession {
         }
     }
 
-    private func saveAttachment(name: String, mimeType: String, data: Data) throws -> AgentAttachment {
+    private func saveAttachment(name: String, mimeType: String, data: Data, video: AgentVideoPart? = nil) throws -> AgentAttachment {
         guard data.count <= Self.maximumAttachmentBytes else { throw PathPolicyError.io("The attachment exceeds \(Self.maximumAttachmentBytes >> 20) MB.") }
         let path = "Attachments/" + UUID().uuidString.lowercased()
         try workspace.resolveForWrite(path).commit(data, exclusive: true)
-        return AgentAttachment(path: path, name: String(name.prefix(255)), mimeType: mimeType)
+        return AgentAttachment(path: path, name: String(name.prefix(255)), mimeType: mimeType, video: video)
     }
 
     private func dropQueued() async {
