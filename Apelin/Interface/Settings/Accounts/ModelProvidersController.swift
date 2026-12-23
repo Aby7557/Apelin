@@ -139,7 +139,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
                     try await ApelinService.app.agentCustomNameUpdate(provider: account.provider, customName: name)
                     self?.reloadAccounts()
                 } catch {
-                    self?.presentNotice(title: "保存失败", message: error.readableMessage)
+                    self?.presentNotice(title: String(localized: "Save Failed"), message: error.readableMessage)
                 }
             }
         })
