@@ -4,7 +4,6 @@ import UIKit
 
 final class ModelProvidersController: FormTableController, UISearchResultsUpdating {
     private var accounts: [AgentAccount] = []
-    private var groups: [AgentModelGroup] = []
     @objc private dynamic var loaded = false
     @objc private dynamic var failure: Error?
     @objc private dynamic var query = ""
